@@ -200,6 +200,16 @@ struct OptimizeView: View {
                     Toggle("低成本画质增强（各向异性过滤拉满、法线贴图、MLAA），Apple GPU 上几乎不耗帧", isOn: $model.options.qualityBoost)
                         .disabled(model.profile == .thermal)
                     Toggle("优化后自动重启 Steam 并以 Vulkan 启动游戏", isOn: $model.options.autoLaunch)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("系统层").font(.subheadline).bold().padding(.top, 4)
+                        Toggle("全屏运行（macOS 只在全屏时开启游戏模式，并可跳过窗口合成）", isOn: $model.options.fullscreen)
+                        Toggle(model.gameModeTool == nil
+                               ? "游戏期间强制开启游戏模式（需要安装 Xcode，当前未检测到）"
+                               : "游戏期间强制开启游戏模式（gamepolicyctl，游戏退出后恢复自动）",
+                               isOn: $model.options.forceGameMode)
+                            .disabled(model.gameModeTool == nil)
+                        Toggle("清除会话中残留的 Metal / MoltenVK 调试变量（还原时恢复）", isOn: $model.options.cleanDebugEnv)
+                    }
                 }
             }
             .padding(6)
@@ -256,6 +266,10 @@ struct OptimizeView: View {
                                 }
                             }
                         }
+                    }
+                    if !plan.debugEnv.isEmpty {
+                        Label("将清除调试环境变量：\(plan.debugEnv.keys.sorted().joined(separator: ", "))", systemImage: "trash")
+                            .font(.caption).foregroundStyle(.orange)
                     }
                     ForEach(plan.launchOptions, id: \.vdf) { lo in
                         HStack(alignment: .top) {

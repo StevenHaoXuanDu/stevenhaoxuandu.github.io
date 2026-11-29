@@ -119,6 +119,15 @@ public enum GameInspector {
         }
     }
 
+    /// 任意 .app 的可执行文件架构。
+    public static func bundleArch(_ app: URL) -> BinaryArch {
+        let plistURL = app.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plistURL),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let exe = plist["CFBundleExecutable"] as? String else { return .unknown }
+        return machOArch(at: app.appendingPathComponent("Contents/MacOS/\(exe)"))
+    }
+
     /// 读取 Mach-O 头判断 CPU 架构（无需调用 lipo）。
     public static func machOArch(at url: URL) -> BinaryArch {
         guard let h = try? FileHandle(forReadingFrom: url) else { return .unknown }

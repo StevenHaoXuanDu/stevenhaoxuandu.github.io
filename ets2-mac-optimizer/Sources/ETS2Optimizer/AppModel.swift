@@ -29,6 +29,12 @@ final class AppModel: ObservableObject {
     @Published var hotKeyActive = false
     @Published var lastCapture: URL?
     @Published var blackPhotosThisSession = 0
+    // 底层运行环境
+    @Published var steamArch: BinaryArch = .unknown
+    @Published var runningArch: RuntimeArch?
+    @Published var gameModeTool: String?
+    @Published var gameModeForced = false
+    let isAppleSilicon = sysctlInt("hw.optional.arm64") == 1
     private var hotKey: GlobalHotKey?
     private var lastPhotoScan = Date()
     private var analyzedPaths: Set<String> = []
@@ -225,6 +231,8 @@ final class AppModel: ObservableObject {
         thermal.refreshRunningState()
 
         gameInfo = GameInspector.inspect(paths: paths, appURL: appURL)
+        steamArch = Self.steamAppURL().map(GameInspector.bundleArch) ?? .unknown
+        gameModeTool = GameModeTool.find(developerDir: Self.runTool("/usr/bin/xcode-select", ["-p"]))
         do {
             config = try optimizer.loadConfig()
             loadError = nil
@@ -264,6 +272,16 @@ final class AppModel: ObservableObject {
     func updateSystemConditions() {
         var s = SystemConditions()
         s.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        s.power = PowerSettings.parse(Self.runTool("/usr/bin/pmset", ["-g"]) ?? "")
+        s.gameModeToolAvailable = gameModeTool != nil
+        if isGameRunning, let pid = thermal.gamePID,
+           let app = NSRunningApplication(processIdentifier: pid) {
+            runningArch = RuntimeArch(cpuType: app.executableArchitecture)
+        } else if !isGameRunning {
+            runningArch = nil
+        }
+        s.rosetta = RosettaDiagnosis.diagnose(gameBinary: gameInfo.arch, running: runningArch,
+                                              steamBinary: steamArch, isAppleSilicon: isAppleSilicon)
         if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let cf = IOPSGetProvidingPowerSourceType(blob)?.takeUnretainedValue() {
             s.onBattery = (cf as String) == kIOPMBatteryPowerKey
@@ -380,6 +398,7 @@ final class AppModel: ObservableObject {
     /// 游戏退出后：关闭性能测试 HUD；若本次游戏中出现过热（serious/critical）且开启了保护，自动切换到散热方案。
     private func gameSessionEnded(hadThermalPressure: Bool) {
         if optimizer.loadState().benchmarkHUD { stopBenchmark() }
+        releaseGameMode()
         scanNewPhotos()
         if blackPhotosThisSession > 0 {
             let n = blackPhotosThisSession
@@ -489,12 +508,104 @@ final class AppModel: ObservableObject {
                 _ = try? self.optimizer.apply(plan, gameRunning: false, steamRunning: false)
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            self.forceGameModeIfEnabled()
             self.launchWithVulkan()
             self.busy = false
             self.busyMessage = ""
             self.refresh()
         }
     }
+}
+
+// MARK: - 底层运行环境
+
+extension AppModel {
+    static func runTool(_ exe: String, _ args: [String]) -> String? {
+        let (code, out) = EnvironmentInjector.defaultRun(exe, args)
+        return code == 0 ? out : nil
+    }
+
+    static func steamAppURL() -> URL? {
+        let fm = FileManager.default
+        if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: ThermalMonitor.steamBundleID) { return u }
+        return ["/Applications/Steam.app", fm.homeDirectoryForCurrentUser.path + "/Applications/Steam.app"]
+            .map { URL(fileURLWithPath: $0) }
+            .first { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// 以管理员权限执行 pmset（系统会弹出密码框）。
+    func runPmset(_ args: String, success: String) {
+        let script = "do shell script \"/usr/bin/pmset -a \(args)\" with administrator privileges"
+        var err: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&err)
+        if let err, (err[NSAppleScript.errorNumber] as? Int) != -128 {
+            alert = .init(title: "设置失败", message: "\(err[NSAppleScript.errorMessage] ?? err)")
+        } else if err == nil {
+            alert = .init(title: "已设置", message: success)
+        }
+        updateSystemConditions()
+    }
+
+    func disableLowPowerMode() {
+        runPmset("lowpowermode 0", success: "已关闭低电量模式。")
+    }
+
+    func setHighPowerMode(_ on: Bool) {
+        runPmset("powermode \(on ? 2 : 0)", success: on ? "已切换到高性能模式（仅在接通电源时有效）。" : "已恢复为自动能耗模式。")
+    }
+
+    /// 游戏期间强制开启游戏模式（需要 Xcode 中的 gamepolicyctl）。
+    func forceGameModeIfEnabled() {
+        guard options.forceGameMode, let tool = gameModeTool else { return }
+        if Self.runTool(tool, ["game-mode", "set", "on"]) != nil { gameModeForced = true }
+    }
+
+    func releaseGameMode() {
+        guard gameModeForced, let tool = gameModeTool else { return }
+        _ = Self.runTool(tool, ["game-mode", "set", "auto"])
+        gameModeForced = false
+    }
+
+    /// 原生直启：不经过 Steam 启动器，直接以 arm64 架构启动游戏，同时带上 Vulkan 参数与 MoltenVK 环境变量。
+    /// 如果游戏要求经 Steam 重启自身，它会交给已运行的 Steam；此时可在“运行中验证”里查看实际结果。
+    func launchNativeDirect() {
+        guard let appURL else {
+            alert = .init(title: "未找到游戏", message: OptimizerError.gameNotFound.localizedDescription)
+            return
+        }
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.arguments = SteamLaunchOptions.vulkanArgs + options.extraLaunchArgs
+        var env = ProcessInfo.processInfo.environment
+        for (k, v) in optimizer.loadState().installedEnv { env[k] = v }
+        for k in MoltenVKTuning.debugKeys where options.cleanDebugEnv { env[k] = nil }
+        cfg.environment = env
+        if isAppleSilicon && gameInfo.arch != .x86_64 {
+            cfg.architecture = cpu_type_t(0x0100_000C) // CPU_TYPE_ARM64
+        }
+        cfg.activates = true
+        forceGameModeIfEnabled()
+        NSWorkspace.shared.openApplication(at: appURL, configuration: cfg) { _, error in
+            if let error {
+                Task { @MainActor in
+                    self.alert = .init(title: "启动失败", message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// 在 Finder 中显示游戏，方便取消“使用 Rosetta 打开”。
+    func revealGameForRosetta() {
+        guard let appURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([appURL])
+        alert = .init(title: "取消“使用 Rosetta 打开”",
+                      message: "已在 Finder 中选中游戏。请按 ⌘I（显示简介），在“通用”里取消勾选“使用 Rosetta 打开”，然后重新启动游戏。")
+    }
+}
+
+func sysctlInt(_ name: String) -> Int32? {
+    var v: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    return sysctlbyname(name, &v, &size, nil, 0) == 0 ? v : nil
 }
 
 /// 读取同一用户下其他进程的参数与环境变量（sysctl KERN_PROCARGS2）。

@@ -52,6 +52,38 @@ struct CompatibilityView: View {
                     Text("游戏未运行。启动游戏后这里会显示游戏实际收到的启动参数和 MoltenVK 环境变量。").foregroundStyle(.secondary)
                 }
             }
+            Section("底层运行环境") {
+                row("运行架构", model.system.rosetta.title, ok: !model.system.rosetta.isProblem && model.system.rosetta != .intelOnly)
+                if !model.system.rosetta.detail.isEmpty {
+                    Text(model.system.rosetta.detail).font(.caption).foregroundStyle(.secondary)
+                }
+                row("Steam 客户端", model.steamArch.description, ok: model.steamArch != .x86_64 || !model.isAppleSilicon)
+                if let arch = model.runningArch {
+                    row("游戏当前以", arch == .arm64 ? "arm64（原生）运行" : "x86_64（Rosetta）运行", ok: arch == .arm64)
+                }
+                HStack {
+                    Button("原生直启（arm64 + Vulkan + MoltenVK 参数）") { model.launchNativeDirect() }
+                        .disabled(model.isGameRunning || model.appURL == nil)
+                    if model.system.rosetta.isProblem {
+                        Button("取消“使用 Rosetta 打开”…") { model.revealGameForRosetta() }
+                    }
+                }
+                row("能耗模式", powerLabel, ok: model.system.power?.powerMode != 1)
+                HStack {
+                    if model.system.lowPowerMode {
+                        Button("关闭低电量模式") { model.disableLowPowerMode() }
+                    }
+                    if model.system.power?.supportsHighPower == true {
+                        if model.system.power?.powerMode == 2 {
+                            Button("恢复自动能耗模式") { model.setHighPowerMode(false) }
+                        } else {
+                            Button("开启高性能模式") { model.setHighPowerMode(true) }
+                        }
+                    }
+                }
+                row("强制游戏模式工具", model.gameModeTool ?? "未安装 Xcode（全屏时仍会自动开启游戏模式）", ok: model.gameModeTool != nil)
+                if model.gameModeForced { Text("游戏模式已强制开启，游戏退出后会恢复为自动。").font(.caption).foregroundStyle(.green) }
+            }
             Section("系统") {
                 row("低电量模式", model.system.lowPowerMode ? "开启（会大幅限制性能）" : "关闭", ok: !model.system.lowPowerMode)
                 row("电源", model.system.onBattery ? "电池" : "电源适配器", ok: !model.system.onBattery)
@@ -76,6 +108,15 @@ struct CompatibilityView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    var powerLabel: String {
+        switch model.system.power?.powerMode {
+        case 0: return "自动"
+        case 1: return "低能耗"
+        case 2: return "高性能"
+        default: return model.system.lowPowerMode ? "低电量模式" : "标准（此机型无高性能模式）"
+        }
     }
 
     func row(_ title: String, _ value: String, ok: Bool) -> some View {

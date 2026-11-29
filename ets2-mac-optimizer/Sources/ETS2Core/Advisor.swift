@@ -15,6 +15,9 @@ public struct Suggestion: Identifiable, Equatable {
 public struct SystemConditions: Equatable {
     public var lowPowerMode = false
     public var onBattery = false
+    public var rosetta: RosettaDiagnosis = .unknown
+    public var power: PowerSettings?
+    public var gameModeToolAvailable = false
     public init(lowPowerMode: Bool = false, onBattery: Bool = false) {
         self.lowPowerMode = lowPowerMode
         self.onBattery = onBattery
@@ -52,6 +55,16 @@ public enum Advisor {
         if system.lowPowerMode {
             s.append(.init(level: .important, title: "低电量模式已开启",
                            detail: "低电量模式会限制 CPU/GPU 频率，帧数可能直接减半。系统设置 → 电池 → 低电量模式 → 永不。"))
+        }
+        if system.rosetta.isProblem {
+            s.append(.init(level: .important, title: system.rosetta.title, detail: system.rosetta.detail))
+        }
+        if system.power?.powerMode == 1 {
+            s.append(.init(level: .important, title: "能耗模式为“低能耗”",
+                           detail: "会限制 CPU/GPU 频率。可在“兼容性检测”页一键改为“高性能”或“自动”。"))
+        } else if system.power?.powerMode == 0 && !system.onBattery {
+            s.append(.init(level: .tip, title: "这台 Mac 支持“高性能”能耗模式",
+                           detail: "接通电源时开启高性能模式，可以让 CPU/GPU 长时间保持更高频率，风扇会更积极。可在“兼容性检测”页一键开启。"))
         }
         if system.onBattery {
             s.append(.init(level: .tip, title: "正在使用电池供电",

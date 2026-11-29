@@ -127,10 +127,19 @@ public struct OptimizationOptions: Codable, Equatable {
     public var qualityBoost = true
     /// 一键优化后自动重启 Steam 并以 Vulkan 启动游戏
     public var autoLaunch = true
+    /// 全屏运行：macOS 只在全屏时开启游戏模式，全屏还可直接输出到屏幕、跳过窗口合成
+    public var fullscreen = true
+    /// 若装有 Xcode，游戏期间用 gamepolicyctl 强制开启游戏模式（游戏退出后恢复自动）
+    public var forceGameMode = true
+    /// 清除会话中残留的 Metal / MoltenVK 调试环境变量
+    public var cleanDebugEnv = true
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case framePolicy, moltenVK, moltenVKExperimental, disableSteamOverlay, skipIntro, qualityBoost, autoLaunch }
+    enum CodingKeys: String, CodingKey {
+        case framePolicy, moltenVK, moltenVKExperimental, disableSteamOverlay, skipIntro, qualityBoost, autoLaunch
+        case fullscreen, forceGameMode, cleanDebugEnv
+    }
 
     /// 宽松解码：新增字段缺失时使用默认值。
     public init(from decoder: Decoder) throws {
@@ -143,6 +152,9 @@ public struct OptimizationOptions: Codable, Equatable {
         skipIntro = (try? c.decodeIfPresent(Bool.self, forKey: .skipIntro)) ?? d.skipIntro
         qualityBoost = (try? c.decodeIfPresent(Bool.self, forKey: .qualityBoost)) ?? d.qualityBoost
         autoLaunch = (try? c.decodeIfPresent(Bool.self, forKey: .autoLaunch)) ?? d.autoLaunch
+        fullscreen = (try? c.decodeIfPresent(Bool.self, forKey: .fullscreen)) ?? d.fullscreen
+        forceGameMode = (try? c.decodeIfPresent(Bool.self, forKey: .forceGameMode)) ?? d.forceGameMode
+        cleanDebugEnv = (try? c.decodeIfPresent(Bool.self, forKey: .cleanDebugEnv)) ?? d.cleanDebugEnv
     }
 
     public var environment: [String: String] {
@@ -212,6 +224,22 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
                            title: "深度边界测试加速光照",
                            detail: "引擎自带的光照计算加速，只在硬件支持时生效，不影响画面。仅当 config.cfg 中存在该项时修改。",
                            impact: .unchanged))
+
+        // —— 调试开销清理 ——
+        r.append(TweakRule("g_texture_usage_stats", .set("0"), .memory,
+                           title: "关闭纹理使用统计",
+                           detail: "调试功能，开启时会持续统计并输出纹理使用情况。",
+                           impact: .unchanged))
+        r.append(TweakRule("r_wireframe", .set("0"), .renderer,
+                           title: "关闭线框调试渲染",
+                           detail: "调试用的线框模式。",
+                           impact: .unchanged))
+        if options.fullscreen {
+            r.append(TweakRule("r_fullscreen", .set("1"), .renderer,
+                               title: "全屏运行",
+                               detail: "macOS 只在全屏时开启游戏模式（CPU/GPU 优先给游戏、后台任务限到能效核）；全屏还能直接输出到屏幕，跳过窗口合成。",
+                               impact: .unchanged))
+        }
 
         // —— 低成本画质增强（散热方案除外）——
         if options.qualityBoost && self != .thermal {

@@ -393,3 +393,57 @@ final class PhotoTests: XCTestCase {
         XCTAssertFalse(OptimizationProfile.equivalent.rules(options: o).contains { $0.key == "r_anisotropy_factor" })
     }
 }
+
+final class SystemTuningTests: XCTestCase {
+    func testPmset() {
+        let out = """
+        System-wide power settings:
+        Currently in use:
+         standby              1
+         lowpowermode         1
+         powermode            0
+         sleep                1
+        """
+        let p = PowerSettings.parse(out)
+        XCTAssertEqual(p.lowPowerMode, true)
+        XCTAssertEqual(p.powerMode, 0)
+        XCTAssertTrue(p.supportsHighPower)
+        XCTAssertFalse(PowerSettings.parse(" lowpowermode 0\n").supportsHighPower)
+    }
+
+    func testRosetta() {
+        XCTAssertEqual(RosettaDiagnosis.diagnose(gameBinary: .universal, running: .x86_64, steamBinary: .universal, isAppleSilicon: true), .translatedButNativeAvailable)
+        XCTAssertEqual(RosettaDiagnosis.diagnose(gameBinary: .universal, running: .arm64, steamBinary: .x86_64, isAppleSilicon: true), .native)
+        XCTAssertEqual(RosettaDiagnosis.diagnose(gameBinary: .universal, running: nil, steamBinary: .x86_64, isAppleSilicon: true), .steamIntelOnly)
+        XCTAssertEqual(RosettaDiagnosis.diagnose(gameBinary: .x86_64, running: .x86_64, steamBinary: .universal, isAppleSilicon: true), .intelOnly)
+        XCTAssertEqual(RosettaDiagnosis.diagnose(gameBinary: .x86_64, running: nil, steamBinary: .x86_64, isAppleSilicon: false), .native)
+        XCTAssertEqual(RuntimeArch(cpuType: 0x0100_000C), .arm64)
+    }
+
+    func testGameModeCandidates() {
+        XCTAssertEqual(GameModeTool.candidatePaths(developerDir: "/Applications/Xcode.app/Contents/Developer\n").first,
+                       "/Applications/Xcode.app/Contents/Developer/usr/bin/gamepolicyctl")
+    }
+}
+
+final class DebugEnvTests: XCTestCase {
+    func testDebugEnvCleanedAndRestored() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("dbg-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let paths = GamePaths(home: home)
+        try FileManager.default.createDirectory(at: paths.userData, withIntermediateDirectories: true)
+        try "uset r_vsync \"1\"\nuset r_fullscreen \"0\"\n".write(to: paths.globalConfig, atomically: true, encoding: .utf8)
+        let l = FakeLaunchd()
+        l.env["MTL_DEBUG_LAYER"] = "1"
+        let opt = Optimizer(paths: paths, injector: EnvironmentInjector(home: home, run: { l.run($0, $1) }))
+        let plan = try opt.plan(profile: .equivalent, options: OptimizationOptions())
+        XCTAssertEqual(plan.debugEnv, ["MTL_DEBUG_LAYER": "1"])
+        _ = try opt.apply(plan, gameRunning: false, steamRunning: false)
+        XCTAssertNil(l.env["MTL_DEBUG_LAYER"])
+        XCTAssertEqual(try opt.loadConfig().value(for: "r_fullscreen"), "1")
+        _ = try opt.restoreOriginal(gameRunning: false, steamRunning: false)
+        XCTAssertEqual(l.env["MTL_DEBUG_LAYER"], "1")
+        XCTAssertTrue(l.env.keys.allSatisfy { $0 == "MTL_DEBUG_LAYER" })
+        XCTAssertEqual(try opt.loadConfig().value(for: "r_fullscreen"), "0")
+    }
+}

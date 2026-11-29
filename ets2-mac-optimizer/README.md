@@ -18,6 +18,10 @@
 | 低成本画质增强 | 各向异性过滤拉满（`r_anisotropy_factor`）、法线贴图、MLAA。Apple GPU 的纹理采样开销很低，几乎不耗帧（散热方案除外） |
 | Photo Mode 黑图修复 | 自动检测新照片：Alpha 为 0 的**无损修复**（原图备份）；颜色数据全黑的提示用 **Vulkan 抓拍**（⌃⌥P，用系统截图按窗口原生分辨率保存） |
 | 一键到底 | 默认优化后自动重启 Steam 并以 Vulkan 启动游戏 |
+| Rosetta 检测 / 原生直启 | 读取游戏进程的实际运行架构。如果游戏含原生 arm64 代码却以 x86_64 转译运行（勾选了“使用 Rosetta 打开”，或被 Intel 版 Steam 拉起），会指出原因，并提供 **原生直启**：以 arm64 架构直接启动游戏，同时带上 Vulkan 参数和 MoltenVK 环境变量 |
+| 能耗模式 | 读取 `pmset -g`；一键关闭低电量模式，支持的机型可一键切到高性能模式（需要管理员密码） |
+| 游戏模式 | 默认全屏（`r_fullscreen 1`），macOS 只在全屏时开启游戏模式；如果装了 Xcode，游戏期间用 `gamepolicyctl game-mode set on` 强制开启，游戏退出后恢复为 auto |
+| 调试残留清理 | 清除 launchd 会话中的 `MTL_DEBUG_LAYER`、`MTL_SHADER_VALIDATION`、`MVK_CONFIG_DEBUG`、`MVK_CONFIG_TRACE_VULKAN_CALLS`、`MVK_CONFIG_FORCE_LOW_POWER_GPU`、`VK_INSTANCE_LAYERS` 等变量，关闭 `g_texture_usage_stats` / `r_wireframe`；还原时全部恢复 |
 | 渲染参数优化 | 直接修改 `config.cfg`：阴影贴图/质量、草地与植被密度上限、交通密度上限、LOD 距离、后视镜距离/分辨率、反射、渲染缩放 |
 | 帧率策略 | 垂直同步（省电、降温）或解除帧率限制 |
 | 内存与加载 | 关闭在线加载画面；增大道路分段缓冲区（实验性） |

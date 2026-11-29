@@ -26,16 +26,19 @@ public struct OptimizerState: Codable, Equatable {
     public var thermalEventsLastSession = 0
     /// 性能测试模式（Metal HUD）是否开启，游戏退出后自动关闭
     public var benchmarkHUD = false
+    /// 被清除的调试环境变量原值（还原时恢复）
+    public var originalDebugEnv: [String: String] = [:]
 
     public init() {}
 
     public var hasModifications: Bool {
         !originalConfigValues.isEmpty || !originalLaunchOptions.isEmpty || !originalOverlay.isEmpty || !installedEnv.isEmpty
+            || !originalDebugEnv.isEmpty
     }
 
     enum CodingKeys: String, CodingKey {
         case appliedProfile, options, appliedAt, lastBackupID, originalConfigValues, originalLaunchOptions
-        case originalOverlay, installedEnv, autoThermalProtection, thermalEventsLastSession, benchmarkHUD
+        case originalOverlay, installedEnv, autoThermalProtection, thermalEventsLastSession, benchmarkHUD, originalDebugEnv
     }
 
     /// 逐字段宽松解码：旧版本写的 state.json 缺少新字段时也能读取，不会丢失还原所需的原值。
@@ -52,6 +55,7 @@ public struct OptimizerState: Codable, Equatable {
         autoThermalProtection = (try? c.decodeIfPresent(Bool.self, forKey: .autoThermalProtection)) ?? false
         thermalEventsLastSession = (try? c.decodeIfPresent(Int.self, forKey: .thermalEventsLastSession)) ?? 0
         benchmarkHUD = (try? c.decodeIfPresent(Bool.self, forKey: .benchmarkHUD)) ?? false
+        originalDebugEnv = (try? c.decodeIfPresent([String: String].self, forKey: .originalDebugEnv)) ?? [:]
     }
 }
 
@@ -99,11 +103,13 @@ public struct OptimizationPlan: Equatable {
     public let changes: [PlannedChange]
     public let launchOptions: [LaunchOptionChange]
     public let environment: [EnvChange]
+    /// 会话中发现的调试环境变量（将被清除）
+    public let debugEnv: [String: String]
 
     public var effectiveChanges: [PlannedChange] { changes.filter { $0.status == .willChange } }
     public var maxImpact: VisualImpact { effectiveChanges.map(\.rule.impact).max() ?? .unchanged }
     public var totalChangeCount: Int {
-        effectiveChanges.count + launchOptions.filter(\.willChange).count + environment.filter(\.willChange).count
+        effectiveChanges.count + launchOptions.filter(\.willChange).count + environment.filter(\.willChange).count + debugEnv.count
     }
 }
 
@@ -209,8 +215,15 @@ public final class Optimizer {
         let wanted = options.moltenVK ? MoltenVKTuning.tweaks(includeExperimental: options.moltenVKExperimental) : []
         let env = wanted.map { EnvChange(tweak: $0, current: injector.current($0.key)) }
 
+        var debug: [String: String] = [:]
+        if options.cleanDebugEnv {
+            for key in MoltenVKTuning.debugKeys {
+                if let v = injector.current(key) { debug[key] = v }
+            }
+        }
+
         return OptimizationPlan(profile: profile, options: options, configURL: paths.globalConfig,
-                                changes: changes, launchOptions: launch, environment: env)
+                                changes: changes, launchOptions: launch, environment: env, debugEnv: debug)
     }
 
     // MARK: 应用
@@ -292,6 +305,14 @@ public final class Optimizer {
             if steamRunning { report.needsSteamRestart = true }
         }
         state.installedEnv = env
+
+        // 5. 清除调试环境变量（只记录第一次清除前的原值）
+        for (key, value) in plan.debugEnv {
+            if state.originalDebugEnv[key] == nil { state.originalDebugEnv[key] = value }
+            injector.unset(key)
+            report.envChanged = true
+            if steamRunning { report.needsSteamRestart = true }
+        }
         if steamRunning && !plan.launchOptions.filter(\.willChange).isEmpty { report.needsSteamRestart = true }
         if report.needsSteamRestart && report.envChanged {
             report.warnings.append("MoltenVK 参数只对之后启动的 Steam 生效：请重启 Steam（工具里的“重启 Steam 并以 Vulkan 启动”会自动完成）。")
@@ -353,6 +374,11 @@ public final class Optimizer {
             injector.removeAll(all)
             restored.append("MoltenVK 环境变量")
         }
+        for (key, value) in state.originalDebugEnv {
+            injector.set(key, value)
+            restored.append("调试环境变量")
+        }
+        state.originalDebugEnv = [:]
         state.originalConfigValues = [:]
         state.originalLaunchOptions = [:]
         state.originalOverlay = [:]

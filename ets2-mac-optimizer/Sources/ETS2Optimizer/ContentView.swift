@@ -186,13 +186,16 @@ struct OptimizeView: View {
                 Text(model.profile == .thermal ? "散热方案固定使用垂直同步。" : model.options.framePolicy.explanation)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Divider()
-                Text("Vulkan 底层优化（都不影响画质）").font(.subheadline).bold()
-                Toggle("MoltenVK 驱动参数调优（异步提交、并行编译着色器、精简日志、GPU 超时恢复）", isOn: $model.options.moltenVK)
-                Toggle("同时启用实验性参数（Metal 参数缓冲区、MTLHeap）", isOn: $model.options.moltenVKExperimental)
-                    .disabled(!model.options.moltenVK)
-                    .padding(.leading, 20)
-                Toggle("关闭 Steam 游戏内界面（Overlay），减少注入开销与卡顿", isOn: $model.options.disableSteamOverlay)
-                Toggle("跳过开场动画（-nointro），加快启动", isOn: $model.options.skipIntro)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Vulkan 底层优化（都不影响画质）").font(.subheadline).bold()
+                    Toggle("MoltenVK 驱动参数调优（异步提交、并行编译着色器、精简日志、GPU 超时恢复）", isOn: $model.options.moltenVK)
+                    Toggle("同时启用实验性参数（Metal 参数缓冲区、MTLHeap）", isOn: $model.options.moltenVKExperimental)
+                        .disabled(!model.options.moltenVK)
+                        .padding(.leading, 20)
+                    Toggle("关闭 Steam 游戏内界面（Overlay），减少注入开销与卡顿", isOn: $model.options.disableSteamOverlay)
+                    Toggle("跳过开场动画（-nointro），加快启动", isOn: $model.options.skipIntro)
+                }
+            }
             .padding(6)
         } label: { Text("选择方案").font(.headline) }
     }

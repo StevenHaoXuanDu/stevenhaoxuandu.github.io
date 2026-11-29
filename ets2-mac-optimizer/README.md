@@ -9,6 +9,12 @@
 | 功能 | 实现方式 |
 |---|---|
 | 强制 Vulkan（MoltenVK） | 往 Steam 的 `localconfig.vdf` 写入启动参数 `-rdevice vk`，同时在 `config.cfg` 写入 `r_device "vk"`；另提供 `steam://run/227300//-rdevice vk/` 一键启动 |
+| MoltenVK 驱动调优 | 通过 `launchctl setenv` 和登录项注入 MoltenVK 参数：`MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0`（异步提交）、`MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION=1`（并行编译着色器）、`MVK_CONFIG_LOG_LEVEL=1`、`MVK_CONFIG_RESUME_LOST_DEVICE=1`；可选的实验性参数：参数缓冲区、MTLHeap |
+| 解除 30 帧锁 | 默认不限帧：60Hz 屏幕上，开着垂直同步而跑不满 60 帧时会被锁在 30 帧 |
+| Steam 开销 | 关闭 ETS2 的 Steam 游戏内界面（`OverlayAppEnable 0`），加入 `-nointro` |
+| 运行中验证 | 用 `sysctl(KERN_PROCARGS2)` 读取游戏进程实际收到的启动参数和环境变量，确认 Vulkan 和 MoltenVK 参数真的生效 |
+| 性能测试 | 一键打开 Metal 性能 HUD（`MTL_HUD_ENABLED=1`），对比优化前后的帧数；游戏退出后自动关闭 |
+| 系统检查 | 检查低电量模式、电池供电，以及游戏能否触发 macOS 游戏模式 |
 | 渲染参数优化 | 直接修改 `config.cfg`：阴影贴图/质量、草地与植被密度上限、交通密度上限、LOD 距离、后视镜距离/分辨率、反射、渲染缩放 |
 | 帧率策略 | 垂直同步（省电、降温）或解除帧率限制 |
 | 内存与加载 | 关闭在线加载画面；增大道路分段缓冲区（实验性） |
@@ -17,6 +23,19 @@
 | 状态显示 | 当前方案、生效项数、被游戏改回的项、上次实际使用的渲染器 |
 | 兼容性检测 | 游戏版本（日志 + Info.plist）、可执行文件架构（原生/Rosetta）、Vulkan 状态、存档与 Steam 账号 |
 | 模组冲突检测 | 版本不兼容（`manifest.sii`）、多个模组覆盖同一文件（ZIP/文件夹格式）、画质/天气类模组提示 |
+
+### 关于“同等画质帧数翻倍”
+
+同等画质下，帧数的提升来自这几处：
+
+1. **OpenGL → Vulkan（MoltenVK → Metal）**：这是最大的一块。macOS 的 OpenGL 停在 4.1，在 Apple Silicon 上还要经过一层转换，CPU 开销很大。城市、路口、车流密集这类 CPU 瓶颈场景收益最明显。
+2. **解除垂直同步的 30 帧锁**：60Hz 屏幕上，显卡只能跑 45 帧时，开着垂直同步只显示 30 帧；关掉后同样的画面就能显示 45 帧。
+3. **MoltenVK 参数**：异步提交，让渲染线程不用等 Metal；并行编译着色器，减少进入新区域时的卡顿。
+4. **系统层面**：关闭 Steam Overlay，不开低电量模式，插电游戏，全屏运行以触发游戏模式。
+
+如果你目前是 OpenGL + 垂直同步、并且卡在 30 帧左右，前两项叠加后**有机会接近翻倍**。如果已经在用 Vulkan 且不限帧，剩下的空间主要来自第 3、4 项，翻倍通常达不到。GPU 已经满载时（高渲染缩放、外接高分辨率显示器），只有降低分辨率或效果才能继续提帧，这就不是同等画质了。请用“性能测试”在同一地点、同一天气下实测，**不要只看本说明的估计**。
+
+> MoltenVK 参数通过 launchd 会话环境传给 Steam，再由 Steam 传给游戏，所以修改后必须**重启 Steam**。工具里的“重启 Steam 并以 Vulkan 启动”会自动完成这一步。这些变量也会作用于之后启动的其他 MoltenVK 程序，但它们都不改变画面，还原时会全部移除。如果游戏通过 `VK_EXT_layer_settings` 自己设置了同名参数，以游戏的设置为准。
 
 ### 三种方案
 
@@ -36,7 +55,8 @@
 | 存档 | `…/Euro Truck Simulator 2/profiles/<十六进制名>/`、`steam_profiles/<…>/` | ❌ |
 | 本地模组 | `…/Euro Truck Simulator 2/mod/` | ❌ 只扫描 |
 | 创意工坊模组 | `~/Library/Application Support/Steam/steamapps/workshop/content/227300/` | ❌ 只扫描 |
-| Steam 启动选项 | `~/Library/Application Support/Steam/userdata/<账号ID>/config/localconfig.vdf` → `UserLocalConfigStore/Software/Valve/Steam/apps/227300/LaunchOptions` | ✅ |
+| Steam 启动选项 / Overlay | `~/Library/Application Support/Steam/userdata/<账号ID>/config/localconfig.vdf` → `…/apps/227300/LaunchOptions`、`OverlayAppEnable` | ✅ |
+| MoltenVK 环境变量 | launchd 用户会话（`launchctl setenv`）+ `~/Library/LaunchAgents/io.github.ets2macoptimizer.env.plist` | ✅ |
 | 本工具备份与状态 | `~/Library/Application Support/ETS2MacOptimizer/` | ✅ |
 
 `config.cfg` 每行格式为 `uset 变量名 "值"`。本工具逐行解析，只替换目标变量的值，保留原有的注释、顺序和换行风格。为避免写入无效项，**当前版本 `config.cfg` 里没有的变量不会被追加**（界面显示“此版本无该项”），只有 `r_device` 与 `r_vsync` 例外。
@@ -84,9 +104,10 @@ xattr -dr com.apple.quarantine "build/ETS2 本体优化器.app"
 2. 完全退出游戏和 Steam（菜单栏 Steam → 退出 Steam）。工具顶部会提示它们是否在运行，并提供“退出 Steam”按钮。
 3. 在“一键优化”页选一个方案（要原版画质就选「画质等效」）和帧率策略，看一下对比表。
 4. 点 **「一键优化游戏本体」**。
-5. 从 Steam 启动游戏。回到工具点“重新检测”，确认渲染器卡片里显示“上次运行：Vulkan (MoltenVK)”。
-6. 不满意随时点 **「还原」**。“备份与还原”页还能把文件整体恢复到任意一次备份。
-7. MacBook Air 用户可以在“散热保护”页开启自动降频保护。
+5. 点 **「重启 Steam 并以 Vulkan 启动」**。游戏运行时，渲染器卡片会显示“运行中 · Vulkan ✓ / MoltenVK 参数已生效”；“兼容性检测”页会列出游戏实际收到的每一个参数。
+6. 想看帧数，就点 **「性能测试」**：先在优化前测一次（或者先还原），再在优化后测一次，选同一地点对比 Metal HUD 上的帧数。
+7. 不满意随时点 **「还原」**。“备份与还原”页还能把文件整体恢复到任意一次备份。
+8. MacBook Air 用户可以在“散热保护”页开启自动降频保护。
 
 ## 4. 风险提示
 

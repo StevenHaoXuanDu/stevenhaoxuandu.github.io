@@ -1,0 +1,27 @@
+name: ETS2 Mac Optimizer
+
+on:
+  push:
+    paths:
+      - "ets2-mac-optimizer/**"
+      - ".github/workflows/ets2-mac-optimizer.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: ets2-mac-optimizer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Unit tests
+        run: swift test
+      - name: Build universal .app
+        run: ./scripts/build_app.sh universal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ETS2-Optimizer-app
+          path: ets2-mac-optimizer/build/ETS2-Optimizer.zip

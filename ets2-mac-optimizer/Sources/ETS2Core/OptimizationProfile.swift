@@ -1,0 +1,233 @@
+import Foundation
+
+/// 画质影响等级。
+public enum VisualImpact: Int, Codable, Comparable, CaseIterable {
+    case unchanged = 0       // 画面与原版完全一致
+    case minor = 1      // 仅在高于默认值时降低，或差异很难察觉
+    case noticeable = 2 // 能看出差别
+
+    public static func < (a: VisualImpact, b: VisualImpact) -> Bool { a.rawValue < b.rawValue }
+
+    public var label: String {
+        switch self {
+        case .unchanged: return "无影响"
+        case .minor: return "轻微"
+        case .noticeable: return "明显"
+        }
+    }
+}
+
+public enum RuleOperation: Equatable {
+    /// 直接设为某值
+    case set(String)
+    /// 上限：当前值高于该值时才降低（“密度上限”“距离上限”）
+    case atMost(Double)
+    /// 下限：当前值低于该值时才提高
+    case atLeast(Double)
+
+    public var summary: String {
+        switch self {
+        case let .set(v): return "= \(v)"
+        case let .atMost(v): return "≤ \(formatCfgNumber(v))"
+        case let .atLeast(v): return "≥ \(formatCfgNumber(v))"
+        }
+    }
+
+    /// 根据当前值计算目标值；返回 nil 表示无需修改。
+    public func target(current: String?) -> String? {
+        switch self {
+        case let .set(v):
+            return current == v ? nil : v
+        case let .atMost(limit):
+            guard let c = current.flatMap({ Double($0) }) else { return current == nil ? formatCfgNumber(limit) : nil }
+            return c > limit ? formatCfgNumber(limit) : nil
+        case let .atLeast(limit):
+            guard let c = current.flatMap({ Double($0) }) else { return current == nil ? formatCfgNumber(limit) : nil }
+            return c < limit ? formatCfgNumber(limit) : nil
+        }
+    }
+}
+
+public enum TweakCategory: String, CaseIterable, Codable {
+    case renderer = "渲染器"
+    case frameRate = "帧率"
+    case shadows = "阴影"
+    case vegetation = "植被"
+    case traffic = "交通"
+    case mirrors = "后视镜"
+    case reflections = "反射"
+    case postFX = "后处理"
+    case resolution = "渲染分辨率"
+    case memory = "内存与加载"
+}
+
+public struct TweakRule: Identifiable, Equatable {
+    public var id: String { key }
+    public let key: String
+    public let operation: RuleOperation
+    public let category: TweakCategory
+    public let title: String
+    public let detail: String
+    public let impact: VisualImpact
+    /// config.cfg 中不存在该变量时是否追加。
+    /// 对官方未明确文档化或不同版本可能改名的变量设为 false，避免写入无效项。
+    public let addIfMissing: Bool
+    public let experimental: Bool
+
+    public init(_ key: String, _ operation: RuleOperation, _ category: TweakCategory,
+                title: String, detail: String, impact: VisualImpact,
+                addIfMissing: Bool = false, experimental: Bool = false) {
+        self.key = key
+        self.operation = operation
+        self.category = category
+        self.title = title
+        self.detail = detail
+        self.impact = impact
+        self.addIfMissing = addIfMissing
+        self.experimental = experimental
+    }
+}
+
+public enum FramePolicy: String, CaseIterable, Codable, Identifiable {
+    case vsync      // 垂直同步：帧率锁定屏幕刷新率，省电、降温
+    case unlimited  // 解除帧率限制
+
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .vsync: return "垂直同步（锁定屏幕刷新率，更省电更凉）"
+        case .unlimited: return "解除帧率限制（关闭垂直同步）"
+        }
+    }
+}
+
+public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
+    /// 画质等效：只做不改变画面的优化（Vulkan、帧率策略、加载）
+    case equivalent
+    /// 均衡：在画质等效基础上，对超过默认值的高负载参数设置上限
+    case balanced
+    /// 无风扇散热保护：针对 MacBook Air 长时间游戏时的降频
+    case thermal
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .equivalent: return "画质等效（推荐）"
+        case .balanced: return "均衡性能"
+        case .thermal: return "无风扇散热保护"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .equivalent:
+            return "画面与原版完全一致。强制 Vulkan（MoltenVK）渲染替代过时的 OpenGL，这是 Apple Silicon 上最主要的性能来源。"
+        case .balanced:
+            return "在“画质等效”基础上，为阴影贴图、渲染缩放、交通/植被密度、后视镜分辨率等设置上限。只有高于上限的值会被降低。"
+        case .thermal:
+            return "为无风扇 MacBook Air 设计：强制垂直同步并降低最耗 GPU 的效果，减少长时间游戏后的降频卡顿。画面会有可见变化。"
+        }
+    }
+
+    /// 该方案包含的全部规则。
+    public func rules(framePolicy: FramePolicy) -> [TweakRule] {
+        var r: [TweakRule] = []
+
+        // —— 画质等效：所有方案都包含 ——
+        r.append(TweakRule("r_device", .set("vk"), .renderer,
+                           title: "渲染设备 → Vulkan",
+                           detail: "配合 Steam 启动参数 -rdevice vk，让游戏通过 MoltenVK 走 Metal，而不是 macOS 已弃用的 OpenGL。",
+                           impact: .unchanged, addIfMissing: true))
+        let vsync = (self == .thermal) ? "1" : (framePolicy == .vsync ? "1" : "0")
+        r.append(TweakRule("r_vsync", .set(vsync), .frameRate,
+                           title: vsync == "1" ? "垂直同步：开" : "垂直同步：关（解除帧率限制）",
+                           detail: vsync == "1"
+                               ? "帧率锁定到屏幕刷新率，避免 GPU 空转发热，帧时间更平稳。"
+                               : "不限制帧率，平均帧率更高，但功耗与发热也更高。",
+                           impact: .unchanged, addIfMissing: true))
+        r.append(TweakRule("g_online_loading_screens", .set("0"), .memory,
+                           title: "关闭在线加载画面",
+                           detail: "加载时不再联网下载加载画面图片，缩短启动时间。不影响游戏内画面。",
+                           impact: .unchanged))
+        r.append(TweakRule("r_segment_buffer_size", .atLeast(256), .memory,
+                           title: "道路分段缓冲区 ≥ 256 MB",
+                           detail: "增大道路几何缓冲区，减少大城市/复杂路口处的缓冲区重建。仅当 config.cfg 中存在该项时修改。",
+                           impact: .unchanged, experimental: true))
+
+        guard self != .equivalent else { return r }
+
+        // —— 均衡 / 散热保护 ——
+        let t = self == .thermal
+        r.append(TweakRule("g_gfx_quality", .set("-1"), .renderer,
+                           title: "画质预设 → 自定义",
+                           detail: "防止游戏按预设覆盖下面的单项设置。",
+                           impact: .unchanged))
+        for axis in ["x", "y"] {
+            r.append(TweakRule("r_scale_\(axis)", .atMost(t ? 0.85 : 1.0), .resolution,
+                               title: "渲染缩放（\(axis.uppercased())）≤ \(t ? "85%" : "100%")",
+                               detail: t ? "降低内部渲染分辨率，GPU 负载随像素数近似线性下降。"
+                                         : "超过 100% 的超采样在 MacBook Air 上代价极高，限制为 100%。",
+                               impact: t ? .noticeable : .minor, addIfMissing: false))
+        }
+        r.append(TweakRule("r_sun_shadow_texture_size", .atMost(t ? 1024 : 2048), .shadows,
+                           title: "阴影贴图尺寸 ≤ \(t ? 1024 : 2048)",
+                           detail: "阴影贴图是显存与带宽的大户。",
+                           impact: t ? .noticeable : .minor))
+        r.append(TweakRule("r_sun_shadow_quality", .atMost(t ? 2 : 3), .shadows,
+                           title: "阴影质量/距离 ≤ \(t ? 2 : 3)",
+                           detail: "降低阴影级联数量与覆盖距离（阴影距离上限）。",
+                           impact: t ? .noticeable : .minor))
+        r.append(TweakRule("g_grass_density", .atMost(t ? 0 : 1), .vegetation,
+                           title: "草地密度上限 ≤ \(t ? 0 : 1)",
+                           detail: "草地实例数量对 CPU 绘制调用影响很大。",
+                           impact: t ? .noticeable : .minor))
+        r.append(TweakRule("g_veg_detail", .atMost(t ? 0 : 1), .vegetation,
+                           title: "植被细节上限 ≤ \(t ? "低" : "中")",
+                           detail: "树木/植被的细节与远处渲染距离。",
+                           impact: t ? .noticeable : .minor))
+        r.append(TweakRule("g_traffic", .atMost(t ? 0.7 : 1.0), .traffic,
+                           title: "交通密度上限 ≤ \(t ? "0.7" : "1.0")",
+                           detail: "通过控制台调高的交通密度会显著增加 CPU 负载；1.0 为游戏默认值。",
+                           impact: t ? .minor : .unchanged))
+        for kind in ["traffic", "parked", "pedestrian"] {
+            r.append(TweakRule("g_lod_factor_\(kind)", .atMost(t ? 0.8 : 1.0), .traffic,
+                               title: "\(["traffic": "交通车辆", "parked": "停放车辆", "pedestrian": "行人"][kind]!) LOD 距离 ≤ \(t ? "0.8" : "1.0")",
+                               detail: "远处模型更早切换为低模。1.0 为默认值。",
+                               impact: t ? .minor : .unchanged))
+        }
+        r.append(TweakRule("r_mirror_view_distance", .atMost(t ? 60 : 80), .mirrors,
+                           title: "后视镜可视距离 ≤ \(t ? 60 : 80) m",
+                           detail: "后视镜相当于额外渲染多个视角；80 为默认值。",
+                           impact: t ? .minor : .unchanged))
+        for axis in ["x", "y"] {
+            r.append(TweakRule("r_mirror_scale_\(axis)", .atMost(t ? 0.5 : 0.75), .mirrors,
+                               title: "后视镜分辨率（\(axis.uppercased())）≤ \(t ? "50%" : "75%")",
+                               detail: "后视镜画面较小，降低分辨率很难察觉。",
+                               impact: t ? .noticeable : .minor))
+        }
+        r.append(TweakRule("g_reflection", .atMost(t ? 1 : 2), .reflections,
+                           title: "环境反射质量 ≤ \(t ? 1 : 2)",
+                           detail: "车漆/玻璃的实时反射。",
+                           impact: .minor))
+        r.append(TweakRule("g_rain_reflection", .atMost(t ? 1 : 2), .reflections,
+                           title: "雨天路面反射 ≤ \(t ? 1 : 2)",
+                           detail: "雨天时额外的反射渲染，是雨天掉帧的主要原因。",
+                           impact: .minor))
+        if t {
+            r.append(TweakRule("g_rain_reflect_traffic", .set("0"), .reflections,
+                               title: "雨天路面不反射交通车辆",
+                               detail: "减少雨天反射通道中的模型数量。",
+                               impact: .minor))
+            r.append(TweakRule("r_sunshafts", .set("0"), .postFX,
+                               title: "关闭体积光（Sunshafts）",
+                               detail: "全屏后处理效果。",
+                               impact: .minor))
+            r.append(TweakRule("g_light_distance_factor", .atMost(0.8), .postFX,
+                               title: "灯光可见距离 ≤ 0.8",
+                               detail: "夜间远处光源更早淡出，减少延迟光照计算。",
+                               impact: .minor))
+        }
+        return r
+    }
+}

@@ -32,16 +32,16 @@ public enum MoltenVKTuning {
                  title: "GPU 超时后继续运行",
                  detail: "发生不影响物理设备的 VK_ERROR_DEVICE_LOST 时不把设备标记为丢失，降低长时间游戏中偶发的崩溃。",
                  experimental: false),
+        EnvTweak(key: "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", value: "1",
+                 title: "Metal 参数缓冲区",
+                 detail: "用 Metal 参数缓冲区绑定描述符，官方文档称多数情况下能提升性能。这是新版 MoltenVK 的默认值；游戏自带的旧版可能没有默认开启，这里显式打开。",
+                 experimental: false),
     ]
 
     public static let experimental: [EnvTweak] = [
-        EnvTweak(key: "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", value: "1",
-                 title: "Metal 参数缓冲区",
-                 detail: "新版 MoltenVK 默认开启；游戏自带的旧版可能默认关闭。用参数缓冲区绑定描述符可显著降低绘制调用的 CPU 开销。旧版 MoltenVK 上个别游戏可能出现贴图错误，若出现请关闭此项。",
-                 experimental: true),
         EnvTweak(key: "MVK_CONFIG_USE_MTLHEAP", value: "1",
                  title: "MTLHeap 内存分配",
-                 detail: "在安全的情况下使用 MTLHeap 放置资源，减少纹理/缓冲区分配开销与内存碎片（新版默认值，对旧版显式开启）。",
+                 detail: "在安全的情况下使用 MTLHeap 放置资源，减少纹理/缓冲区分配开销与内存碎片。这是新版 MoltenVK 的默认值，这里对旧版显式开启。",
                  experimental: true),
     ]
 

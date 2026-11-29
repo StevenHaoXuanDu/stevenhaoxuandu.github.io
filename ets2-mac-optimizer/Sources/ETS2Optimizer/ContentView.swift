@@ -3,11 +3,12 @@ import ETS2Core
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case optimize, compatibility, mods, thermal, backups, guide
+    case optimize, photos, compatibility, mods, thermal, backups, guide
     var id: String { rawValue }
     var title: String {
         switch self {
         case .optimize: return "一键优化"
+        case .photos: return "照片修复"
         case .compatibility: return "兼容性检测"
         case .mods: return "模组冲突"
         case .thermal: return "散热保护"
@@ -18,6 +19,7 @@ enum Page: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .optimize: return "bolt.car"
+        case .photos: return "camera.aperture"
         case .compatibility: return "checkmark.seal"
         case .mods: return "puzzlepiece.extension"
         case .thermal: return "thermometer.medium"
@@ -42,6 +44,7 @@ struct ContentView: View {
                 RunningBanner()
                 switch page ?? .optimize {
                 case .optimize: OptimizeView()
+                case .photos: PhotosView()
                 case .compatibility: CompatibilityView()
                 case .mods: ModsView()
                 case .thermal: ThermalView()
@@ -194,6 +197,9 @@ struct OptimizeView: View {
                         .padding(.leading, 20)
                     Toggle("关闭 Steam 游戏内界面（Overlay），减少注入开销与卡顿", isOn: $model.options.disableSteamOverlay)
                     Toggle("跳过开场动画（-nointro），加快启动", isOn: $model.options.skipIntro)
+                    Toggle("低成本画质增强（各向异性过滤拉满、法线贴图、MLAA），Apple GPU 上几乎不耗帧", isOn: $model.options.qualityBoost)
+                        .disabled(model.profile == .thermal)
+                    Toggle("优化后自动重启 Steam 并以 Vulkan 启动游戏", isOn: $model.options.autoLaunch)
                 }
             }
             .padding(6)
@@ -320,14 +326,6 @@ struct OptimizeView: View {
 
             Spacer()
 
-            Button {
-                if model.benchmarkOn { model.stopBenchmark() } else { model.startBenchmark() }
-            } label: {
-                Label(model.benchmarkOn ? "关闭性能 HUD" : "性能测试", systemImage: "speedometer")
-            }
-            .controlSize(.large)
-            .help("开启 Metal 性能 HUD（实时帧率、GPU 时间）并重启 Steam 启动游戏，用来对比优化前后的帧数。游戏退出后自动关闭。")
-
             Button { model.restartSteamAndLaunch() } label: { Label("重启 Steam 并以 Vulkan 启动", systemImage: "play.fill") }
                 .controlSize(.large)
                 .disabled(model.isGameRunning || model.busy)
@@ -358,7 +356,7 @@ struct StatusCard: View {
 struct ImpactBadge: View {
     let impact: VisualImpact
     var body: some View {
-        let color: Color = impact == .unchanged ? .green : (impact == .minor ? .orange : .red)
+        let color: Color = impact == .improved ? .blue : impact == .unchanged ? .green : (impact == .minor ? .orange : .red)
         Text(impact.label)
             .font(.caption)
             .padding(.horizontal, 6).padding(.vertical, 2)

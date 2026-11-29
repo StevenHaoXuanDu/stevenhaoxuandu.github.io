@@ -22,6 +22,17 @@ final class AppModel: ObservableObject {
     @Published var live: LiveVerification?
     @Published var benchmarkOn = false
 
+    // 照片修复
+    @Published var photos: [PhotoRecord] = []
+    @Published var photoAutoRepair: Bool { didSet { UserDefaults.standard.set(photoAutoRepair, forKey: "photoAutoRepair") } }
+    @Published var hotKeyEnabled: Bool { didSet { UserDefaults.standard.set(hotKeyEnabled, forKey: "hotKey"); configureHotKey() } }
+    @Published var hotKeyActive = false
+    @Published var lastCapture: URL?
+    @Published var blackPhotosThisSession = 0
+    private var hotKey: GlobalHotKey?
+    private var lastPhotoScan = Date()
+    private var analyzedPaths: Set<String> = []
+
     // 运行状态
     @Published var isGameRunning = false
     @Published var isSteamRunning = false
@@ -67,6 +78,8 @@ final class AppModel: ObservableObject {
         let d = UserDefaults.standard
         profile = OptimizationProfile(rawValue: d.string(forKey: "profile") ?? "") ?? .equivalent
         options = d.data(forKey: "options").flatMap { try? JSONDecoder().decode(OptimizationOptions.self, from: $0) } ?? OptimizationOptions()
+        photoAutoRepair = d.object(forKey: "photoAutoRepair") as? Bool ?? true
+        hotKeyEnabled = d.object(forKey: "hotKey") as? Bool ?? true
         let f = d.object(forKey: "fanless") as? Int ?? -1
         fanlessOverride = f < 0 ? nil : f == 1
         thermal = ThermalMonitor()
@@ -85,13 +98,118 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 self.updateSystemConditions()
                 self.updateLiveVerification()
+                if self.isGameRunning { self.scanNewPhotos() }
             }
         }
         _ = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in self.updateSystemConditions() }
         }
+        configureHotKey()
         refresh()
+        loadPhotos()
+    }
+
+    // MARK: 照片修复
+
+    func configureHotKey() {
+        hotKey = nil
+        hotKeyActive = false
+        guard hotKeyEnabled else { return }
+        hotKey = GlobalHotKey { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in self.captureGameWindow() }
+        }
+        hotKeyActive = hotKey != nil
+    }
+
+    /// 读取最近的照片/截图并分析。
+    func loadPhotos() {
+        let p = paths
+        Task.detached(priority: .utility) {
+            let files = PhotoScanner.imageFiles(under: p.userData, limit: 120)
+            let records = files.map { PhotoRecord(url: $0.0, modified: $0.1, stats: PhotoFixer.analyze($0.0)) }
+            await MainActor.run {
+                self.photos = records
+                self.analyzedPaths = Set(records.map(\.url.path))
+            }
+        }
+    }
+
+    /// 游戏运行中每 10 秒检查一次新照片：Alpha=0 的自动无损修复；全黑的提示用 Vulkan 抓拍。
+    func scanNewPhotos() {
+        let since = lastPhotoScan.addingTimeInterval(-15)
+        lastPhotoScan = Date()
+        let files = PhotoScanner.imageFiles(under: paths.userData, since: since, limit: 50)
+            .filter { !analyzedPaths.contains($0.0.path) }
+        // 跳过本工具自己的抓拍
+        for (url, date) in files where !url.lastPathComponent.hasPrefix("ets2_vk_") {
+            analyzedPaths.insert(url.path)
+            var rec = PhotoRecord(url: url, modified: date, stats: PhotoFixer.analyze(url))
+            if rec.verdict == .transparent && photoAutoRepair {
+                if (try? PhotoFixer.repairTransparent(url, backupDir: paths.photoBackupFolder)) != nil {
+                    rec.repaired = true
+                    NSSound(named: "Tink")?.play()
+                }
+            } else if rec.verdict == .black {
+                blackPhotosThisSession += 1
+                // 提示音：告诉玩家这张是黑图，可以按 ⌃⌥P 用 Vulkan 抓拍
+                NSSound(named: "Funk")?.play()
+            }
+            photos.insert(rec, at: 0)
+        }
+    }
+
+    func repair(_ record: PhotoRecord) {
+        do {
+            try PhotoFixer.repairTransparent(record.url, backupDir: paths.photoBackupFolder)
+            if let i = photos.firstIndex(where: { $0.id == record.id }) {
+                var r = PhotoRecord(url: record.url, modified: record.modified, stats: PhotoFixer.analyze(record.url))
+                r.repaired = true
+                photos[i] = r
+            }
+        } catch {
+            alert = .init(title: "修复失败", message: error.localizedDescription)
+        }
+    }
+
+    func repairAll() {
+        var n = 0
+        for r in photos where r.verdict == .transparent {
+            if (try? PhotoFixer.repairTransparent(r.url, backupDir: paths.photoBackupFolder)) != nil { n += 1 }
+        }
+        loadPhotos()
+        alert = .init(title: "修复完成", message: "已无损修复 \(n) 张照片，原图备份在：\n\(paths.photoBackupFolder.path)")
+    }
+
+    /// Vulkan 抓拍：用系统截图按原生分辨率抓取游戏窗口（绕开游戏内 Vulkan 回读的黑图问题）。
+    func captureGameWindow() {
+        thermal.refreshRunningState()
+        guard let pid = thermal.gamePID else {
+            NSSound.beep()
+            return
+        }
+        if !PhotoFixer.hasCapturePermission {
+            PhotoFixer.requestCapturePermission()
+            alert = .init(title: "需要屏幕录制权限",
+                          message: "Vulkan 抓拍使用系统截图。请在“系统设置 → 隐私与安全性 → 屏幕录制”中允许「ETS2 本体优化器」，然后重新打开本工具。")
+            return
+        }
+        do {
+            let url = try PhotoFixer.captureGameWindow(pid: pid, to: paths.screenshotFolder)
+            lastCapture = url
+            analyzedPaths.insert(url.path)
+            photos.insert(PhotoRecord(url: url, modified: Date(), stats: PhotoFixer.analyze(url)), at: 0)
+            NSSound(named: "Glass")?.play()
+        } catch {
+            NSSound.beep()
+            alert = .init(title: "抓拍失败", message: error.localizedDescription)
+        }
+    }
+
+    func openScreenshotFolder() {
+        try? FileManager.default.createDirectory(at: paths.screenshotFolder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(paths.screenshotFolder)
     }
 
     // MARK: 检测
@@ -192,6 +310,13 @@ final class AppModel: ObservableObject {
             if report.envChanged { msg += "，注入 \(plan.options.environment.count) 项 MoltenVK 参数" }
             msg += "。\n优化前的文件已备份（\(report.backupID ?? "")）。"
             if !report.warnings.isEmpty { msg += "\n\n⚠️ " + report.warnings.joined(separator: "\n⚠️ ") }
+            if plan.options.autoLaunch {
+                msg += "\n\n正在自动重启 Steam，并以 Vulkan 启动游戏…"
+                alert = .init(title: "优化完成", message: msg)
+                refresh()
+                restartSteamAndLaunch()
+                return
+            }
             alert = .init(title: "优化完成", message: msg, offerRestartSteam: report.needsSteamRestart || isSteamRunning)
         } catch {
             alert = .init(title: "优化失败", message: error.localizedDescription)
@@ -255,6 +380,13 @@ final class AppModel: ObservableObject {
     /// 游戏退出后：关闭性能测试 HUD；若本次游戏中出现过热（serious/critical）且开启了保护，自动切换到散热方案。
     private func gameSessionEnded(hadThermalPressure: Bool) {
         if optimizer.loadState().benchmarkHUD { stopBenchmark() }
+        scanNewPhotos()
+        if blackPhotosThisSession > 0 {
+            let n = blackPhotosThisSession
+            blackPhotosThisSession = 0
+            alert = .init(title: "本次游戏有 \(n) 张黑色照片",
+                          message: "这些照片在保存时就没有画面数据，是游戏 Vulkan 渲染器内部的回读问题，无法从文件恢复。下次在 Photo Mode 中隐藏界面后按 ⌃⌥P，本工具会用系统截图按原生分辨率保存画面，不受这个问题影响。")
+        }
         guard hadThermalPressure, thermal.autoProtect else { refresh(); return }
         var s = optimizer.loadState()
         s.thermalEventsLastSession += 1

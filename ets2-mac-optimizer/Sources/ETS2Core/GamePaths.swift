@@ -31,9 +31,13 @@ public struct GamePaths {
     public var globalConfig: URL { userData.appendingPathComponent("config.cfg") }
     public var gameLog: URL { userData.appendingPathComponent("game.log.txt") }
     public var localModFolder: URL { userData.appendingPathComponent("mod", isDirectory: true) }
+    /// 游戏截图目录；Vulkan 抓拍也保存在这里
+    public var screenshotFolder: URL { userData.appendingPathComponent("screenshot", isDirectory: true) }
     public var workshopFolder: URL {
         steamRoot.appendingPathComponent("steamapps/workshop/content/\(GamePaths.steamAppID)", isDirectory: true)
     }
+    /// 修复照片前的原图备份
+    public var photoBackupFolder: URL { toolData.appendingPathComponent("photo_backups", isDirectory: true) }
     /// 本工具自己的数据目录（备份、状态）。
     public var toolData: URL { appSupport.appendingPathComponent("ETS2MacOptimizer", isDirectory: true) }
 

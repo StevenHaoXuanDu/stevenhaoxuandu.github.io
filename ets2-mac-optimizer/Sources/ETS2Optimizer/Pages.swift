@@ -1,5 +1,6 @@
 #if os(macOS)
 import ETS2Core
+import ImageIO
 import SwiftUI
 
 // MARK: - 兼容性检测
@@ -313,6 +314,108 @@ struct GuideView: View {
             .textSelection(.enabled)
             .frame(maxWidth: 760, alignment: .leading)
             .padding(24)
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+// MARK: - 照片修复
+
+struct PhotosView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
+                Section("Vulkan 下 Photo Mode 拍出黑色照片") {
+                    Text("""
+                    Vulkan 渲染器下，游戏内拍照得到黑图，而系统截图拍到的画面正常，说明画面本身渲染没问题，问题出在游戏自己回读、保存照片的环节。本工具分两种情况处理：
+                    • Alpha 为 0：颜色数据其实都在，只是透明度为 0，所以显示成黑色。本工具会自动无损修复，原图先备份。
+                    • 全黑：照片里本来就没有画面数据，无法从文件恢复。请改用 Vulkan 抓拍：在 Photo Mode 里构好图、隐藏界面后按 ⌃⌥P，本工具会用系统截图按窗口原生分辨率保存画面，不经过游戏的 Vulkan 回读。
+                    """)
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Toggle("游戏运行时自动检测新照片，并自动修复 Alpha 为 0 的照片", isOn: $model.photoAutoRepair)
+                    Toggle("启用 Vulkan 抓拍快捷键 ⌃⌥P（Control + Option + P）", isOn: $model.hotKeyEnabled)
+                    HStack {
+                        Image(systemName: model.hotKeyActive ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundStyle(model.hotKeyActive ? .green : .red)
+                        Text(model.hotKeyActive ? "快捷键已注册" : "快捷键未注册（可能被其他应用占用）")
+                        Spacer()
+                        Image(systemName: PhotoFixer.hasCapturePermission ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(PhotoFixer.hasCapturePermission ? .green : .orange)
+                        Text(PhotoFixer.hasCapturePermission ? "已有屏幕录制权限" : "需要屏幕录制权限")
+                        if !PhotoFixer.hasCapturePermission {
+                            Button("授权") { PhotoFixer.requestCapturePermission() }
+                        }
+                    }
+                    HStack {
+                        Button("立即抓拍游戏画面") { model.captureGameWindow() }.disabled(!model.isGameRunning)
+                        Button("打开截图文件夹") { model.openScreenshotFolder() }
+                        Button("重新扫描照片") { model.loadPhotos() }
+                        Spacer()
+                        let n = model.photos.filter { $0.verdict == .transparent }.count
+                        Button("一键修复 \(n) 张") { model.repairAll() }.disabled(n == 0)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    if let last = model.lastCapture {
+                        Text("最近抓拍：\(last.lastPathComponent)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .frame(maxHeight: 360)
+
+            List(model.photos) { r in
+                HStack(spacing: 12) {
+                    PhotoThumb(url: r.url).frame(width: 96, height: 54)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.url.lastPathComponent).lineLimit(1)
+                        Text("\(r.modified.formatted(date: .abbreviated, time: .shortened)) · \(r.stats.map { "\($0.width)×\($0.height)" } ?? "")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(r.repaired ? "已修复" : r.verdict.rawValue)
+                        .font(.caption)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(color(r).opacity(0.18), in: Capsule())
+                        .foregroundStyle(color(r))
+                    if r.verdict == .transparent && !r.repaired {
+                        Button("修复") { model.repair(r) }
+                    }
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([r.url]) } label: { Image(systemName: "folder") }
+                        .buttonStyle(.borderless)
+                }
+            }
+        }
+    }
+
+    func color(_ r: PhotoRecord) -> Color {
+        if r.repaired { return .blue }
+        switch r.verdict {
+        case .ok: return .green
+        case .transparent: return .orange
+        case .black: return .red
+        case .unreadable: return .secondary
+        }
+    }
+}
+
+/// 缩略图：忽略 Alpha 显示，Alpha 为 0 的照片也能看到实际内容。
+struct PhotoThumb: View {
+    let url: URL
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image { Image(nsImage: image).resizable().scaledToFill() }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .task(id: url) {
+            let u = url
+            let cg = await Task.detached(priority: .utility) { PhotoFixer.opaqueThumbnail(u) }.value
+            image = cg.map { NSImage(cgImage: $0, size: .zero) }
         }
     }
 }

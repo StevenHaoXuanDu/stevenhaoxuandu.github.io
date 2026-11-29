@@ -354,3 +354,42 @@ final class OptimizerEndToEndTests: XCTestCase {
         XCTAssertTrue(s.hasModifications)
     }
 }
+
+final class PhotoTests: XCTestCase {
+    func testVerdicts() {
+        XCTAssertEqual(PhotoScanner.verdict(nil), .unreadable)
+        XCTAssertEqual(PhotoScanner.verdict(PhotoStats(width: 10, height: 10, maxRGB: 0, meanLuma: 0, hasAlpha: true, maxAlpha: 255)), .black)
+        XCTAssertEqual(PhotoScanner.verdict(PhotoStats(width: 10, height: 10, maxRGB: 3, meanLuma: 0.5, hasAlpha: false, maxAlpha: 255)), .black)
+        XCTAssertEqual(PhotoScanner.verdict(PhotoStats(width: 10, height: 10, maxRGB: 200, meanLuma: 90, hasAlpha: true, maxAlpha: 0)), .transparent)
+        // 预乘格式 Alpha=0 时颜色也已清零，不能判为可修复
+        XCTAssertEqual(PhotoScanner.verdict(PhotoStats(width: 10, height: 10, maxRGB: 200, meanLuma: 90, hasAlpha: true, maxAlpha: 0, premultiplied: true)), .ok)
+        XCTAssertEqual(PhotoScanner.verdict(PhotoStats(width: 10, height: 10, maxRGB: 200, meanLuma: 90, hasAlpha: true, maxAlpha: 255)), .ok)
+        XCTAssertTrue(PhotoVerdict.transparent.repairable)
+    }
+
+    func testImageScan() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("photos-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("screenshot"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("mod/x"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("profiles/abc/album"), withIntermediateDirectories: true)
+        try Data([1]).write(to: root.appendingPathComponent("screenshot/ets2_1.png"))
+        try Data([1]).write(to: root.appendingPathComponent("profiles/abc/album/p1.jpg"))
+        try Data([1]).write(to: root.appendingPathComponent("mod/x/texture.png"))
+        try Data([1]).write(to: root.appendingPathComponent("config.cfg"))
+        let names = Set(PhotoScanner.imageFiles(under: root).map { $0.0.lastPathComponent })
+        XCTAssertEqual(names, ["ets2_1.png", "p1.jpg"])
+        XCTAssertTrue(PhotoScanner.captureFileName().hasPrefix("ets2_vk_"))
+    }
+
+    func testQualityBoostRules() {
+        var o = OptimizationOptions()
+        let keys = Set(OptimizationProfile.equivalent.rules(options: o).map(\.key))
+        XCTAssertTrue(keys.contains("r_anisotropy_factor"))
+        XCTAssertEqual(OptimizationProfile.equivalent.rules(options: o).map(\.impact).max(), .unchanged)
+        XCTAssertFalse(OptimizationProfile.thermal.rules(options: o).contains { $0.impact == .improved })
+        o.qualityBoost = false
+        XCTAssertFalse(OptimizationProfile.equivalent.rules(options: o).contains { $0.key == "r_anisotropy_factor" })
+    }
+}

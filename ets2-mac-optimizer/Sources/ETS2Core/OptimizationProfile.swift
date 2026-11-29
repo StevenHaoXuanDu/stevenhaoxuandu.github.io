@@ -2,6 +2,7 @@ import Foundation
 
 /// 画质影响等级。
 public enum VisualImpact: Int, Codable, Comparable, CaseIterable {
+    case improved = -1       // 画质提升（低成本）
     case unchanged = 0       // 画面与原版完全一致
     case minor = 1      // 仅在高于默认值时降低，或差异很难察觉
     case noticeable = 2 // 能看出差别
@@ -10,6 +11,7 @@ public enum VisualImpact: Int, Codable, Comparable, CaseIterable {
 
     public var label: String {
         switch self {
+        case .improved: return "画质提升"
         case .unchanged: return "无影响"
         case .minor: return "轻微"
         case .noticeable: return "明显"
@@ -121,10 +123,14 @@ public struct OptimizationOptions: Codable, Equatable {
     public var disableSteamOverlay = true
     /// 跳过开场动画（加快启动）
     public var skipIntro = true
+    /// 低成本画质增强：在 Apple GPU 上几乎不耗帧数的画质项拉到最高
+    public var qualityBoost = true
+    /// 一键优化后自动重启 Steam 并以 Vulkan 启动游戏
+    public var autoLaunch = true
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case framePolicy, moltenVK, moltenVKExperimental, disableSteamOverlay, skipIntro }
+    enum CodingKeys: String, CodingKey { case framePolicy, moltenVK, moltenVKExperimental, disableSteamOverlay, skipIntro, qualityBoost, autoLaunch }
 
     /// 宽松解码：新增字段缺失时使用默认值。
     public init(from decoder: Decoder) throws {
@@ -135,6 +141,8 @@ public struct OptimizationOptions: Codable, Equatable {
         moltenVKExperimental = (try? c.decodeIfPresent(Bool.self, forKey: .moltenVKExperimental)) ?? d.moltenVKExperimental
         disableSteamOverlay = (try? c.decodeIfPresent(Bool.self, forKey: .disableSteamOverlay)) ?? d.disableSteamOverlay
         skipIntro = (try? c.decodeIfPresent(Bool.self, forKey: .skipIntro)) ?? d.skipIntro
+        qualityBoost = (try? c.decodeIfPresent(Bool.self, forKey: .qualityBoost)) ?? d.qualityBoost
+        autoLaunch = (try? c.decodeIfPresent(Bool.self, forKey: .autoLaunch)) ?? d.autoLaunch
     }
 
     public var environment: [String: String] {
@@ -204,6 +212,22 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
                            title: "深度边界测试加速光照",
                            detail: "引擎自带的光照计算加速，只在硬件支持时生效，不影响画面。仅当 config.cfg 中存在该项时修改。",
                            impact: .unchanged))
+
+        // —— 低成本画质增强（散热方案除外）——
+        if options.qualityBoost && self != .thermal {
+            r.append(TweakRule("r_anisotropy_factor", .atLeast(1.0), .postFX,
+                               title: "各向异性过滤拉满",
+                               detail: "远处路面和地面纹理更清晰。Apple GPU 的纹理采样开销很低，几乎不影响帧数。只会调高，不会调低。",
+                               impact: .improved))
+            r.append(TweakRule("r_normal_maps", .set("1"), .postFX,
+                               title: "法线贴图：开",
+                               detail: "保证车辆和建筑表面细节开启。",
+                               impact: .improved))
+            r.append(TweakRule("r_mlaa", .set("1"), .postFX,
+                               title: "MLAA 抗锯齿：开",
+                               detail: "后处理抗锯齿，开销远低于超采样。",
+                               impact: .improved))
+        }
 
         guard self != .equivalent else { return r }
 

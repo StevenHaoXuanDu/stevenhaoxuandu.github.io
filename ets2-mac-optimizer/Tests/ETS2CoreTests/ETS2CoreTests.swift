@@ -479,3 +479,99 @@ final class ResourceTests: XCTestCase {
         XCTAssertFalse(ResourceAdvisor.shouldWarn(calm))
     }
 }
+
+final class MoltenVKUpgradeTests: XCTestCase {
+    /// 构造一个最小的 64 位 Mach-O dylib 头，带 LC_ID_DYLIB
+    func fakeDylib(version: UInt32, cpu: UInt32 = 0x0100_000C) -> Data {
+        var d = Data()
+        func put(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        put(0xFEED_FACF); put(cpu); put(0); put(6) // magic, cpu, subtype, MH_DYLIB
+        put(1); put(24 + 8); put(0); put(0)       // ncmds, sizeofcmds, flags, reserved
+        put(0xD); put(32); put(24); put(0); put(version); put(0x10000) // dylib_command
+        d.append(Data("libMoltenVK\0\0\0\0\0".utf8)[0..<8])
+        return d
+    }
+
+    func testDylibVersion() throws {
+        let v = MachO.dylibVersion(thin: fakeDylib(version: (1 << 16) | (2 << 8) | 10))
+        XCTAssertEqual(v, "1.2.10")
+        XCTAssertEqual(MachO.compare("1.2.10", "1.3.0"), .orderedAscending)
+        XCTAssertEqual(MachO.compare("1.4", "1.4.0"), .orderedSame)
+        // fat 包裹
+        let thin = fakeDylib(version: (1 << 16) | (4 << 8) | 1)
+        var fat = Data([0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 1])
+        fat += Data([0x01, 0, 0, 0x0C, 0, 0, 0, 0]) + Data([0, 0, 0x10, 0]) + Data([0, 0, 0, UInt8(thin.count)]) + Data([0, 0, 0, 14])
+        fat += Data(count: 0x1000 - fat.count) + thin
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fat-\(UUID().uuidString).dylib")
+        try fat.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(MachO.dylibVersion(at: url), "1.4.1")
+    }
+
+    func testCodeSignParse() {
+        let details = """
+        Executable=/x/eurotrucks2
+        CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+7 location=embedded
+        TeamIdentifier=ABCDE12345
+        """
+        let ent = "<plist><dict><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>"
+        let a = CodeSignInfo.parse(details: details, entitlements: ent)
+        XCTAssertTrue(a.hardenedRuntime)
+        XCTAssertTrue(a.libraryValidationDisabled)
+        XCTAssertTrue(a.allowsReplacingLibraries)
+        let b = CodeSignInfo.parse(details: details, entitlements: "")
+        XCTAssertFalse(b.allowsReplacingLibraries)
+        let c = CodeSignInfo.parse(details: "CodeDirectory v=20400 size=1 flags=0x0(none) hashes=1\nTeamIdentifier=not set", entitlements: "")
+        XCTAssertFalse(c.hardenedRuntime)
+        XCTAssertNil(c.teamID)
+    }
+
+    func testValidate() {
+        let ok = CodeSignInfo()
+        let u = URL(fileURLWithPath: "/tmp/libMoltenVK.dylib")
+        XCTAssertTrue(MoltenVKUpgrade.validate(candidate: u, candidateArch: .universal, candidateVersion: "1.4.0",
+                                               bundledVersion: "1.2.5", gameArch: .universal, sign: ok).isEmpty)
+        let issues = MoltenVKUpgrade.validate(candidate: u, candidateArch: .arm64, candidateVersion: "1.2.0",
+                                              bundledVersion: "1.2.5", gameArch: .universal,
+                                              sign: CodeSignInfo(hardenedRuntime: true))
+        XCTAssertTrue(issues.contains(.libraryValidation))
+        XCTAssertTrue(issues.contains(.missingArchitecture("x86_64")))
+        XCTAssertTrue(issues.contains(.notNewer(current: "1.2.5", candidate: "1.2.0")))
+    }
+
+    func testSwapAndRestore() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("swap-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fm = FileManager.default
+        try fm.createDirectory(at: dir.appendingPathComponent("Game.app/Contents/Frameworks"), withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent("Game.app/Contents/Frameworks/libMoltenVK.dylib")
+        try Data("old".utf8).write(to: target)
+        let cand = dir.appendingPathComponent("libMoltenVK.dylib")
+        try Data("newer-build".utf8).write(to: cand)
+        let s = MoltenVKSwapper(toolData: dir.appendingPathComponent("tool"), run: { _, _ in (0, "") })
+        try s.install(candidate: cand, over: target, originalVersion: "1.2.0", newVersion: "1.4.0")
+        XCTAssertTrue(s.isSwapped())
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "newer-build")
+        try s.restore()
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "old")
+        XCTAssertNil(s.record())
+        // 游戏更新覆盖后自动作废
+        try s.install(candidate: cand, over: target, originalVersion: "1.2.0", newVersion: "1.4.0")
+        try Data("game-updated-lib".utf8).write(to: target)
+        XCTAssertTrue(s.reconcile())
+        XCTAssertNil(s.record())
+    }
+
+    func testLogAnalyzer() {
+        var log = "00:00:00.000 : Euro Truck Simulator 2 init ver.1.53.3.14s\n"
+        for i in 0..<30 { log += "00:00:\(i).000 : <ERROR> [sii] Unknown unit 'truck.x\(i)' in /mod/bad_truck.scs\n" }
+        log += "00:01:00.000 : <WARNING> Missing texture /material/a.tobj\n"
+        let d = LogAnalyzer.analyze(log)
+        XCTAssertEqual(d.errors, 30)
+        XCTAssertEqual(d.warnings, 1)
+        XCTAssertEqual(d.top.first?.count, 30)
+        XCTAssertEqual(d.mods.first?.message, "bad_truck.scs")
+        XCTAssertEqual(d.mods.first?.count, 30)
+        XCTAssertFalse(d.noisy)
+    }
+}

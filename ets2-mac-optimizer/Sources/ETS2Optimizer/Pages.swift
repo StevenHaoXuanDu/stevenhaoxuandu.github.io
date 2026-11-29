@@ -538,3 +538,79 @@ struct ResourcesView: View {
     }
 }
 #endif
+
+#if os(macOS)
+// MARK: - 引擎底层
+
+struct EngineView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Form {
+            Section("MoltenVK（Vulkan → Metal 转换层）") {
+                LabeledContent("游戏包内位置", value: model.moltenVKBinary?.path ?? "未找到（此版本可能没有 Vulkan 渲染器）")
+                LabeledContent("游戏自带版本", value: model.mvkSwap?.originalVersion ?? model.bundledMVKVersion ?? "未知")
+                if let rec = model.mvkSwap {
+                    LabeledContent("当前已替换为", value: "\(rec.installedVersion ?? "未知")（\(rec.installedAt.formatted(date: .abbreviated, time: .shortened))）")
+                }
+                if let sign = model.codeSign {
+                    LabeledContent("强化运行时", value: sign.hardenedRuntime ? "开启" : "关闭")
+                    LabeledContent("库验证", value: sign.hardenedRuntime ? (sign.libraryValidationDisabled ? "已关闭（可以替换）" : "开启（不能替换）") : "不适用（可以替换）")
+                }
+                Text("""
+                游戏通过自带的 MoltenVK 把 Vulkan 调用翻译成 Metal。MoltenVK 每个版本都在降低 CPU 开销、修复渲染问题，游戏自带的往往不是最新版。这里可以换成 Khronos 官方发布的新版：
+                1. 打开官方发布页，下载最新的 MoltenVK-macos.tar 并解压；
+                2. 点“选择新版并替换”，选中解压出的 MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib；
+                3. 本工具会检查架构、版本和代码签名限制，原版先备份，然后替换并做 ad-hoc 签名。
+                """)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("打开 MoltenVK 官方发布页") { model.openMoltenVKReleases() }
+                    Button("选择新版并替换…") { model.chooseMoltenVKUpgrade() }
+                        .disabled(model.moltenVKBinary == nil || model.isGameRunning || model.codeSign?.allowsReplacingLibraries == false)
+                    if model.mvkSwap != nil {
+                        Button("换回原版") { model.restoreMoltenVK() }.disabled(model.isGameRunning)
+                    }
+                }
+                Text("风险：这是修改游戏本体文件。游戏更新或 Steam“验证文件完整性”会换回原版，本工具会自动识别。若出现黑屏、闪退或画面错误，请立即换回。若提示没有权限，请在“系统设置 → 隐私与安全性 → App 管理”中允许本工具。")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("游戏日志诊断（game.log.txt）") {
+                if let d = model.logDiagnosis {
+                    LabeledContent("日志大小", value: ResourceAdvisor.format(bytes: d.sizeBytes))
+                    LabeledContent("错误 / 警告", value: "\(d.errors) / \(d.warnings)")
+                    if !d.mods.isEmpty {
+                        Text("报错最多的模组").font(.subheadline).bold()
+                        ForEach(d.mods) { e in
+                            LabeledContent(e.message, value: "\(e.count) 次")
+                        }
+                    }
+                    if !d.top.isEmpty {
+                        Text("出现最多的错误").font(.subheadline).bold()
+                        ForEach(d.top) { e in
+                            HStack(alignment: .top) {
+                                Text("\(e.count)×").monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
+                                Text(e.message).font(.caption.monospaced()).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    Text(d.noisy ? "日志刷屏严重：请停用上面列出的模组，或更新到兼容当前游戏版本的版本。" : "日志正常，没有明显刷屏。")
+                        .font(.caption).foregroundStyle(d.noisy ? .orange : .green)
+                } else {
+                    Text("没有找到日志，请先运行一次游戏。").foregroundStyle(.secondary)
+                }
+                Button("打开用户数据文件夹") { model.openUserDataFolder() }
+            }
+
+            Section("安装位置与磁盘") {
+                LabeledContent("游戏所在磁盘", value: model.installOnExternal ? "外置 / 网络磁盘（建议移到内置 SSD）" : "内置磁盘")
+                if let free = model.freeDiskBytes {
+                    LabeledContent("系统盘可用空间", value: ResourceAdvisor.format(bytes: UInt64(max(0, free))))
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+#endif

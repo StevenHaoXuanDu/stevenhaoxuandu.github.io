@@ -34,6 +34,16 @@ final class AppModel: ObservableObject {
     @Published var resourcesLoading = false
     @Published var displayPixels: [Int]?
 
+    // 引擎底层：MoltenVK / 日志 / 磁盘
+    @Published var moltenVKBinary: URL?
+    @Published var bundledMVKVersion: String?
+    @Published var codeSign: CodeSignInfo?
+    @Published var mvkSwap: MoltenVKSwapRecord?
+    @Published var logDiagnosis: LogDiagnosis?
+    @Published var installOnExternal = false
+    @Published var freeDiskBytes: Int64?
+    lazy var swapper = MoltenVKSwapper(toolData: paths.toolData, run: { AppModel.runAll($0, $1) })
+
     // 底层运行环境
     @Published var steamArch: BinaryArch = .unknown
     @Published var runningArch: RuntimeArch?
@@ -120,6 +130,130 @@ final class AppModel: ObservableObject {
         refresh()
         loadPhotos()
         refreshResources()
+    }
+
+    // MARK: 引擎底层
+
+    /// 读取命令的标准输出与标准错误（codesign -d 把信息写到 stderr）。
+    nonisolated static func runAll(_ exe: String, _ args: [String]) -> (Int32, String) {
+        guard FileManager.default.isExecutableFile(atPath: exe) else { return (127, "") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+        do { try p.run() } catch { return (126, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    }
+
+    /// .dylib 直接返回；.framework 解析到其中真正的二进制。
+    static func resolveMoltenVKBinary(_ url: URL?) -> URL? {
+        guard let url else { return nil }
+        if url.pathExtension == "framework" {
+            let name = url.deletingPathExtension().lastPathComponent
+            let bin = url.appendingPathComponent(name).resolvingSymlinksInPath()
+            return FileManager.default.fileExists(atPath: bin.path) ? bin : nil
+        }
+        return url.resolvingSymlinksInPath()
+    }
+
+    func refreshEngineInfo() {
+        swapper.reconcile()
+        mvkSwap = swapper.record()
+        moltenVKBinary = Self.resolveMoltenVKBinary(gameInfo.bundledMoltenVK ?? GameInspector.inspect(paths: paths, appURL: appURL).bundledMoltenVK)
+        bundledMVKVersion = moltenVKBinary.flatMap(MachO.dylibVersion)
+        if let appURL {
+            let d = Self.runAll("/usr/bin/codesign", ["-dv", "--verbose=2", appURL.path]).1
+            let e = Self.runAll("/usr/bin/codesign", ["-d", "--entitlements", "-", "--xml", appURL.path]).1
+            codeSign = CodeSignInfo.parse(details: d, entitlements: e)
+            let v = try? appURL.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsLocalKey])
+            installOnExternal = v?.volumeIsInternal == false || v?.volumeIsLocal == false
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        freeDiskBytes = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+
+        let logURL = paths.gameLog
+        Task.detached(priority: .utility) {
+            guard let h = try? FileHandle(forReadingFrom: logURL) else { return }
+            defer { try? h.close() }
+            let size = (try? h.seekToEnd()) ?? 0
+            // 只分析最后 16 MB
+            let start = size > 16 * 1024 * 1024 ? size - 16 * 1024 * 1024 : 0
+            try? h.seek(toOffset: start)
+            let data = h.readDataToEndOfFile()
+            let text = String(decoding: data, as: UTF8.self)
+            let diag = LogAnalyzer.analyze(text, sizeBytes: size)
+            await MainActor.run {
+                self.logDiagnosis = diag
+                self.updateSystemConditions()
+                self.rebuildSuggestions()
+            }
+        }
+    }
+
+    /// 选择官方新版 libMoltenVK.dylib 替换游戏自带的版本。
+    func chooseMoltenVKUpgrade() {
+        guard !isGameRunning else {
+            alert = .init(title: "请先退出游戏", message: OptimizerError.gameRunning.localizedDescription)
+            return
+        }
+        guard let target = moltenVKBinary, let sign = codeSign else {
+            alert = .init(title: "无法升级", message: "没有在游戏包内找到 MoltenVK，这个游戏版本可能没有 Vulkan 渲染器。")
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = "选择新版 libMoltenVK.dylib（来自 KhronosGroup/MoltenVK 官方发布包）"
+        panel.allowedContentTypes = [UTType(filenameExtension: "dylib") ?? .data]
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let cand = panel.url else { return }
+
+        let candVersion = MachO.dylibVersion(at: cand)
+        let issues = MoltenVKUpgrade.validate(candidate: cand, candidateArch: GameInspector.machOArch(at: cand),
+                                              candidateVersion: candVersion,
+                                              bundledVersion: mvkSwap?.installedVersion ?? bundledMVKVersion,
+                                              gameArch: gameInfo.arch, sign: sign)
+        if let blocking = issues.first(where: \.blocking) {
+            alert = .init(title: "不能替换", message: blocking.message)
+            return
+        }
+        let confirm = NSAlert()
+        confirm.messageText = "把游戏的 MoltenVK 从 \(bundledMVKVersion ?? "未知") 换成 \(candVersion ?? "未知")？"
+        confirm.informativeText = (issues.map(\.message) + [
+            "原版会先备份，在本页或“还原”中可以一键换回。",
+            "游戏更新或在 Steam 中“验证游戏文件完整性”都会把它换回原版。本工具会检测到，届时重新替换即可。",
+            "替换后如果出现黑屏、闪退或画面错误，请立即还原。",
+        ]).joined(separator: "\n\n")
+        confirm.addButton(withTitle: "替换")
+        confirm.addButton(withTitle: "取消")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try swapper.install(candidate: cand, over: target, originalVersion: bundledMVKVersion, newVersion: candVersion)
+            alert = .init(title: "已升级 MoltenVK", message: "游戏现在使用 MoltenVK \(candVersion ?? "")。启动游戏后，请在“运行中验证”和画面中确认一切正常。")
+        } catch {
+            alert = .init(title: "替换失败", message: error.localizedDescription)
+        }
+        refresh()
+    }
+
+    func restoreMoltenVK() {
+        guard !isGameRunning else {
+            alert = .init(title: "请先退出游戏", message: OptimizerError.gameRunning.localizedDescription)
+            return
+        }
+        do {
+            try swapper.restore()
+            alert = .init(title: "已还原 MoltenVK", message: "游戏已换回自带的原版 MoltenVK。")
+        } catch {
+            alert = .init(title: "还原失败", message: error.localizedDescription)
+        }
+        refresh()
+    }
+
+    func openMoltenVKReleases() {
+        if let u = URL(string: "https://github.com/KhronosGroup/MoltenVK/releases") { NSWorkspace.shared.open(u) }
     }
 
     // MARK: 后台资源
@@ -262,6 +396,7 @@ final class AppModel: ObservableObject {
 
         displayPixels = ResourceMonitor.nativePanelPixels()
         gameInfo = GameInspector.inspect(paths: paths, appURL: appURL)
+        refreshEngineInfo()
         steamArch = Self.steamAppURL().map(GameInspector.bundleArch) ?? .unknown
         gameModeTool = GameModeTool.find(developerDir: Self.runTool("/usr/bin/xcode-select", ["-p"]))
         do {
@@ -320,6 +455,11 @@ final class AppModel: ObservableObject {
         }
         s.resources = resources
         s.displayPixels = displayPixels
+        s.installOnExternal = installOnExternal
+        s.freeDiskBytes = freeDiskBytes
+        s.log = logDiagnosis
+        s.bundledMoltenVKVersion = mvkSwap?.originalVersion ?? bundledMVKVersion
+        s.moltenVKSwapped = mvkSwap != nil
         s.rosetta = RosettaDiagnosis.diagnose(gameBinary: gameInfo.arch, running: runningArch,
                                               steamBinary: steamArch, isAppleSilicon: isAppleSilicon)
         if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -385,10 +525,19 @@ final class AppModel: ObservableObject {
     func restoreOriginal() {
         thermal.refreshRunningState()
         do {
-            let keys = try optimizer.restoreOriginal(gameRunning: isGameRunning, steamRunning: isSteamRunning)
+            var keys = try optimizer.restoreOriginal(gameRunning: isGameRunning, steamRunning: isSteamRunning)
+            if swapper.isSwapped(), (try? swapper.restore()) != nil { keys.append("MoltenVK（换回游戏自带版本）") }
             alert = .init(title: "已还原", message: "已恢复 \(keys.count) 项为优化前的原值：\n\(keys.joined(separator: ", "))\n\n你在游戏中做的其他设置没有被改动。")
         } catch OptimizerError.steamRunning {
             alert = .init(title: "请先退出 Steam", message: OptimizerError.steamRunning.localizedDescription, offerQuitSteam: true)
+        } catch OptimizerError.noBackup where swapper.isSwapped() && !isGameRunning {
+            // 只替换过 MoltenVK、没有其他修改
+            do {
+                try swapper.restore()
+                alert = .init(title: "已还原", message: "已把 MoltenVK 换回游戏自带的原版。")
+            } catch {
+                alert = .init(title: "还原失败", message: error.localizedDescription)
+            }
         } catch {
             alert = .init(title: "还原失败", message: error.localizedDescription)
         }

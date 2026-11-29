@@ -3,11 +3,12 @@ import ETS2Core
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case optimize, resources, photos, compatibility, mods, thermal, backups, guide
+    case optimize, engine, resources, photos, compatibility, mods, thermal, backups, guide
     var id: String { rawValue }
     var title: String {
         switch self {
         case .optimize: return "一键优化"
+        case .engine: return "引擎底层"
         case .resources: return "释放资源"
         case .photos: return "照片修复"
         case .compatibility: return "兼容性检测"
@@ -20,6 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .optimize: return "bolt.car"
+        case .engine: return "cpu"
         case .resources: return "memorychip"
         case .photos: return "camera.aperture"
         case .compatibility: return "checkmark.seal"
@@ -46,6 +48,7 @@ struct ContentView: View {
                 RunningBanner()
                 switch page ?? .optimize {
                 case .optimize: OptimizeView()
+                case .engine: EngineView()
                 case .resources: ResourcesView()
                 case .photos: PhotosView()
                 case .compatibility: CompatibilityView()
@@ -336,7 +339,7 @@ struct OptimizeView: View {
 
             Button { confirmRestore = true } label: { Label("还原", systemImage: "arrow.uturn.backward") }
                 .controlSize(.large)
-                .disabled(model.status.appliedProfile == nil && !model.optimizer.loadState().hasModifications)
+                .disabled(model.status.appliedProfile == nil && !model.optimizer.loadState().hasModifications && model.mvkSwap == nil)
 
             Button { model.openGameFolder() } label: { Label("打开游戏文件夹", systemImage: "folder") }
                 .controlSize(.large)

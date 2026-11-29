@@ -21,6 +21,14 @@ public struct SystemConditions: Equatable {
     public var resources: ResourceSnapshot?
     /// 屏幕物理像素与当前 r_mode
     public var displayPixels: [Int]?
+    /// 游戏装在外置 / 网络磁盘上
+    public var installOnExternal = false
+    /// 系统盘可用空间
+    public var freeDiskBytes: Int64?
+    public var log: LogDiagnosis?
+    /// 游戏自带 MoltenVK 版本与是否已替换
+    public var bundledMoltenVKVersion: String?
+    public var moltenVKSwapped = false
     public init(lowPowerMode: Bool = false, onBattery: Bool = false) {
         self.lowPowerMode = lowPowerMode
         self.onBattery = onBattery
@@ -83,6 +91,23 @@ public enum Advisor {
         if system.power?.gpuSwitch == 0 || system.power?.gpuSwitch == 2 {
             s.append(.init(level: .tip, title: "双显卡 Mac 未固定使用独立显卡",
                            detail: "可在“兼容性检测”页改为始终使用独立显卡（gpuswitch 1）。"))
+        }
+        if let log = system.log, log.noisy {
+            let culprit = log.mods.first.map { "，报错最多的模组是「\($0.message)」（\($0.count) 次）" } ?? ""
+            s.append(.init(level: .important, title: "游戏日志有 \(log.errors) 个错误、\(log.warnings) 个警告",
+                           detail: "不断报错的模组会在游戏中持续写日志、反复加载失败的资源，造成卡顿\(culprit)。详情见“引擎底层”页。"))
+        }
+        if system.installOnExternal {
+            s.append(.init(level: .important, title: "游戏装在外置或网络磁盘上",
+                           detail: "ETS2 开车时会不断从 .scs 资源包读取地图和模型。外置硬盘、U 盘或网络磁盘会造成加载卡顿。建议在 Steam 中把游戏移到内置 SSD（游戏属性 → 已安装文件 → 移动安装文件夹）。"))
+        }
+        if let free = system.freeDiskBytes, free < 15 * 1_073_741_824 {
+            s.append(.init(level: .important, title: "系统盘可用空间只剩 \(ResourceAdvisor.format(bytes: UInt64(max(0, free))))",
+                           detail: "macOS 的内存交换和着色器缓存都写在系统盘上。空间不足时换页会变慢，甚至导致卡死。建议至少保留 20 GB。"))
+        }
+        if let v = system.bundledMoltenVKVersion, !system.moltenVKSwapped, MachO.compare(v, "1.3.0") == .orderedAscending {
+            s.append(.init(level: .tip, title: "游戏自带的 MoltenVK 较旧（\(v)）",
+                           detail: "新版 MoltenVK 在 CPU 开销和兼容性上有改进。可在“引擎底层”页换成官方新版，随时可以还原。"))
         }
         if system.onBattery {
             s.append(.init(level: .tip, title: "正在使用电池供电",

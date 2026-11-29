@@ -54,16 +54,38 @@ public enum SteamLaunchOptions {
         return t[i + 1].lowercased()
     }
 
-    /// 移除已有的 `-rdevice xxx` 并加入 `-rdevice vk`。其余参数（包括 `%command%`）保持不变。
-    public static func forcingVulkan(_ options: String?) -> String {
+    /// 移除已有的 `-rdevice xxx` 并加入 `-rdevice vk`（以及 extraArgs 中尚未存在的参数）。
+    /// 其余参数（包括 `%command%`）保持不变。
+    public static func forcingVulkan(_ options: String?, extraArgs: [String] = []) -> String {
         var t = removingRDevice(tokenize(options ?? ""))
+        let add = vulkanArgs + extraArgs.filter { !t.contains($0) }
         // 若使用 `%command%` 语法，参数必须放在 %command% 之后
         if let i = t.firstIndex(of: "%command%") {
-            t.insert(contentsOf: vulkanArgs, at: i + 1)
+            t.insert(contentsOf: add, at: i + 1)
         } else {
-            t.append(contentsOf: vulkanArgs)
+            t.append(contentsOf: add)
         }
         return t.joined(separator: " ")
+    }
+
+    // MARK: Steam 游戏内界面（Overlay）
+
+    public static let overlayKeyPath = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", GamePaths.steamAppID, "OverlayAppEnable"]
+
+    public static func readOverlay(_ root: VDFObject) -> String? {
+        root.value(at: overlayKeyPath)?.stringValue
+    }
+
+    public static func writeOverlay(_ value: String?, into root: inout VDFObject) {
+        if let value {
+            root.setValue(.string(value), at: overlayKeyPath)
+        } else {
+            let appPath = Array(overlayKeyPath.dropLast())
+            if var app = root.value(at: appPath)?.objectValue {
+                app["OverlayAppEnable"] = nil
+                root.setValue(.object(app), at: appPath)
+            }
+        }
     }
 
     /// 移除 `-rdevice` 参数（用于还原）。

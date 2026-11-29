@@ -139,6 +139,44 @@ final class InspectorTests: XCTestCase {
     }
 }
 
+final class MoltenVKTests: XCTestCase {
+    func testProcArgs() {
+        var d = Data()
+        var argc: Int32 = 3
+        d.append(Data(bytes: &argc, count: 4))
+        d.append(Data("/Applications/ETS2.app/Contents/MacOS/eurotrucks2\0\0\0\0".utf8))
+        d.append(Data("eurotrucks2\0-rdevice\0vk\0".utf8))
+        d.append(Data("HOME=/Users/a\0MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0\0MTL_HUD_ENABLED=1\0\0".utf8))
+        let r = ProcArgs.parse(d)
+        XCTAssertEqual(r?.argv, ["eurotrucks2", "-rdevice", "vk"])
+        XCTAssertEqual(r?.env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"], "0")
+        let v = LiveVerification(pid: 1, argv: r!.argv, env: r!.env,
+                                 expected: ["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS": "0", "MVK_CONFIG_LOG_LEVEL": "1"])
+        XCTAssertTrue(v.vulkanArgOK)
+        XCTAssertTrue(v.hudOn)
+        XCTAssertFalse(v.allEnvOK)
+        XCTAssertEqual(v.envApplied["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"], true)
+    }
+
+    func testLaunchAgentPlist() throws {
+        let plist = EnvironmentInjector.launchAgentPlist(["MVK_CONFIG_LOG_LEVEL": "1", "BAD;rm": "x"])
+        XCTAssertTrue(plist.contains("/bin/launchctl setenv MVK_CONFIG_LOG_LEVEL 1"))
+        XCTAssertFalse(plist.contains("BAD"))
+        let obj = try PropertyListSerialization.propertyList(from: Data(plist.utf8), format: nil) as? [String: Any]
+        XCTAssertEqual(obj?["Label"] as? String, EnvironmentInjector.agentLabel)
+    }
+
+    func testOptionsEnvironment() {
+        var o = OptimizationOptions()
+        XCTAssertEqual(o.environment.count, MoltenVKTuning.standard.count)
+        o.moltenVKExperimental = true
+        XCTAssertEqual(o.environment.count, MoltenVKTuning.standard.count + MoltenVKTuning.experimental.count)
+        o.moltenVK = false
+        XCTAssertTrue(o.environment.isEmpty)
+        XCTAssertEqual(SteamLaunchOptions.forcingVulkan("-nointro", extraArgs: ["-nointro"]), "-nointro -rdevice vk")
+    }
+}
+
 final class ModTests: XCTestCase {
     func testManifest() {
         let m = """
@@ -167,9 +205,36 @@ final class ModTests: XCTestCase {
     }
 }
 
+/// 模拟 launchctl 的会话环境。
+final class FakeLaunchd {
+    var env: [String: String] = [:]
+    func run(_ exe: String, _ args: [String]) -> (Int32, String) {
+        guard exe == "/bin/launchctl", let cmd = args.first else { return (127, "") }
+        switch cmd {
+        case "getenv": return (0, env[args[1]].map { $0 + "\n" } ?? "")
+        case "setenv": env[args[1]] = args[2]; return (0, "")
+        case "unsetenv": env[args[1]] = nil; return (0, "")
+        default: return (1, "")
+        }
+    }
+}
+
 /// 端到端：在临时“家目录”中模拟游戏与 Steam 文件，测试优化→状态→还原。
 final class OptimizerEndToEndTests: XCTestCase {
     var home: URL!
+    var launchd = FakeLaunchd()
+
+    func makeOptimizer() -> Optimizer {
+        let l = launchd
+        let paths = GamePaths(home: home)
+        return Optimizer(paths: paths, injector: EnvironmentInjector(home: home, run: { l.run($0, $1) }))
+    }
+
+    func opts(_ f: FramePolicy = .unlimited, skipIntro: Bool = true, overlay: Bool = true, mvk: Bool = true) -> OptimizationOptions {
+        var o = OptimizationOptions()
+        o.framePolicy = f; o.skipIntro = skipIntro; o.disableSteamOverlay = overlay; o.moltenVK = mvk
+        return o
+    }
 
     override func setUpWithError() throws {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("ets2test-\(UUID().uuidString)")
@@ -195,11 +260,11 @@ final class OptimizerEndToEndTests: XCTestCase {
 
     func testApplyAndRestore() throws {
         let paths = GamePaths(home: home)
-        let opt = Optimizer(paths: paths)
+        let opt = makeOptimizer()
         let original = try String(contentsOf: paths.globalConfig, encoding: .utf8)
 
         // 画质等效：不应改动画质相关项
-        let p1 = try opt.plan(profile: .equivalent, framePolicy: .vsync)
+        let p1 = try opt.plan(profile: .equivalent, options: opts(.vsync))
         XCTAssertEqual(p1.maxImpact, .unchanged)
         _ = try opt.apply(p1, gameRunning: false, steamRunning: false)
         var cfg = try opt.loadConfig()
@@ -207,10 +272,18 @@ final class OptimizerEndToEndTests: XCTestCase {
         XCTAssertEqual(cfg.value(for: "r_vsync"), "1")
         XCTAssertEqual(cfg.value(for: "g_traffic"), "4")
         XCTAssertEqual(cfg.value(for: "r_scale_x"), "2")
-        XCTAssertTrue(opt.status(gameInfo: GameInfo()).vulkanForced)
+        let st1 = opt.status(gameInfo: GameInfo())
+        XCTAssertTrue(st1.vulkanForced)
+        XCTAssertTrue(st1.overlayDisabled)
+        XCTAssertTrue(st1.envActive)
+        XCTAssertEqual(launchd.env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"], "0")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: opt.injector.agentURL.path))
+        var vdf1 = try VDF.parse(String(contentsOf: paths.steamLocalConfigs()[0], encoding: .utf8))
+        XCTAssertEqual(SteamLaunchOptions.read(vdf1), "-nointro -rdevice vk")
+        XCTAssertEqual(SteamLaunchOptions.readOverlay(vdf1), "0")
 
         // 切换到散热方案
-        let p2 = try opt.plan(profile: .thermal, framePolicy: .unlimited)
+        let p2 = try opt.plan(profile: .thermal, options: opts(.unlimited))
         _ = try opt.apply(p2, gameRunning: false, steamRunning: false)
         cfg = try opt.loadConfig()
         XCTAssertEqual(cfg.value(for: "g_traffic"), "0.7")
@@ -218,8 +291,18 @@ final class OptimizerEndToEndTests: XCTestCase {
         XCTAssertEqual(cfg.value(for: "r_sun_shadow_texture_size"), "1024")
         XCTAssertEqual(cfg.value(for: "r_vsync"), "1") // 散热方案强制垂直同步
 
+        // 关闭“跳过开场”与 Overlay 选项、关闭 MoltenVK：应回到原值
+        _ = try opt.apply(try opt.plan(profile: .thermal, options: opts(skipIntro: false, overlay: false, mvk: false)), gameRunning: false, steamRunning: false)
+        vdf1 = try VDF.parse(String(contentsOf: paths.steamLocalConfigs()[0], encoding: .utf8))
+        XCTAssertEqual(SteamLaunchOptions.read(vdf1), "-nointro -rdevice vk") // 原本就有 -nointro，保留
+        XCTAssertNil(SteamLaunchOptions.readOverlay(vdf1))
+        XCTAssertTrue(launchd.env.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opt.injector.agentURL.path))
+        // 重新开启
+        _ = try opt.apply(try opt.plan(profile: .thermal, options: opts()), gameRunning: false, steamRunning: false)
+
         // 再切回画质等效：之前降低的项应恢复原值
-        _ = try opt.apply(try opt.plan(profile: .equivalent, framePolicy: .vsync), gameRunning: false, steamRunning: false)
+        _ = try opt.apply(try opt.plan(profile: .equivalent, options: opts(.vsync)), gameRunning: false, steamRunning: false)
         cfg = try opt.loadConfig()
         XCTAssertEqual(cfg.value(for: "r_scale_x"), "2")
         XCTAssertEqual(cfg.value(for: "g_traffic"), "4")
@@ -239,6 +322,9 @@ final class OptimizerEndToEndTests: XCTestCase {
         XCTAssertEqual(restored, original.replacingOccurrences(of: "2560x1600", with: "1920x1200"))
         let vdf = try VDF.parse(String(contentsOf: paths.steamLocalConfigs()[0], encoding: .utf8))
         XCTAssertEqual(SteamLaunchOptions.read(vdf), "-nointro -rdevice gl")
+        XCTAssertNil(SteamLaunchOptions.readOverlay(vdf))
+        XCTAssertTrue(launchd.env.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: opt.injector.agentURL.path))
 
         // 完整文件备份也可用
         let backups = opt.backups.list()
@@ -248,11 +334,23 @@ final class OptimizerEndToEndTests: XCTestCase {
     }
 
     func testSteamRunningSkipsLaunchOptions() throws {
-        let opt = Optimizer(paths: GamePaths(home: home))
-        let r = try opt.apply(try opt.plan(profile: .equivalent, framePolicy: .vsync), gameRunning: false, steamRunning: true)
+        let opt = makeOptimizer()
+        let r = try opt.apply(try opt.plan(profile: .equivalent, options: opts()), gameRunning: false, steamRunning: true)
         XCTAssertEqual(r.launchOptionsWritten, 0)
+        XCTAssertTrue(r.needsSteamRestart)
         XCTAssertFalse(r.warnings.isEmpty)
         XCTAssertFalse(opt.status(gameInfo: GameInfo()).vulkanForced)
-        XCTAssertThrowsError(try opt.apply(try opt.plan(profile: .equivalent, framePolicy: .vsync), gameRunning: true, steamRunning: false))
+        XCTAssertThrowsError(try opt.apply(try opt.plan(profile: .equivalent, options: opts()), gameRunning: true, steamRunning: false))
+    }
+
+    func testLegacyStateDecodes() throws {
+        let opt = makeOptimizer()
+        try FileManager.default.createDirectory(at: opt.paths.toolData, withIntermediateDirectories: true)
+        try #"{"appliedProfile":"balanced","framePolicy":"vsync","originalConfigValues":{"/x/config.cfg":{"g_traffic":{"value":"4"}}},"originalLaunchOptions":{}}"#
+            .write(to: opt.stateURL, atomically: true, encoding: .utf8)
+        let s = opt.loadState()
+        XCTAssertEqual(s.appliedProfile, .balanced)
+        XCTAssertEqual(s.originalConfigValues["/x/config.cfg"]?["g_traffic"]?.value, "4")
+        XCTAssertTrue(s.hasModifications)
     }
 }

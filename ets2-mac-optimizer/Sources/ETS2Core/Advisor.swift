@@ -11,11 +11,64 @@ public struct Suggestion: Identifiable, Equatable {
     public var detail: String
 }
 
+/// 影响帧数但与画质无关的系统状态。
+public struct SystemConditions: Equatable {
+    public var lowPowerMode = false
+    public var onBattery = false
+    public init(lowPowerMode: Bool = false, onBattery: Bool = false) {
+        self.lowPowerMode = lowPowerMode
+        self.onBattery = onBattery
+    }
+}
+
 /// 根据检测结果生成“优化前后对比建议”。
 public enum Advisor {
     public static func suggestions(game: GameInfo, config: ConfigFile?, status: OptimizationStatus,
-                                   mods: ModScanResult?, isFanless: Bool?) -> [Suggestion] {
+                                   mods: ModScanResult?, isFanless: Bool?,
+                                   system: SystemConditions = SystemConditions(),
+                                   live: LiveVerification? = nil) -> [Suggestion] {
         var s: [Suggestion] = []
+
+        // 运行中实时验证
+        if let live {
+            if live.vulkanArgOK {
+                s.append(.init(level: .ok, title: "运行中验证：游戏已收到 -rdevice vk", detail: "进程 \(live.pid) 的启动参数：\(live.argv.dropFirst().joined(separator: " "))"))
+            } else {
+                s.append(.init(level: .important, title: "运行中验证：游戏没有收到 -rdevice vk",
+                               detail: "当前进程参数：\(live.argv.dropFirst().joined(separator: " "))。请退出 Steam 后重新一键优化，或使用“重启 Steam 并以 Vulkan 启动”。"))
+            }
+            if !live.envApplied.isEmpty {
+                let missing = live.envApplied.filter { !$0.value }.map(\.key).sorted()
+                if missing.isEmpty {
+                    s.append(.init(level: .ok, title: "运行中验证：MoltenVK 参数已全部生效", detail: "\(live.envApplied.count) 项。"))
+                } else {
+                    s.append(.init(level: .important, title: "运行中验证：\(missing.count) 项 MoltenVK 参数未传到游戏",
+                                   detail: "Steam 是在设置环境变量之前启动的。点击“重启 Steam 并以 Vulkan 启动”即可。\n" + missing.joined(separator: "\n")))
+                }
+            }
+        }
+
+        // 系统状态
+        if system.lowPowerMode {
+            s.append(.init(level: .important, title: "低电量模式已开启",
+                           detail: "低电量模式会限制 CPU/GPU 频率，帧数可能直接减半。系统设置 → 电池 → 低电量模式 → 永不。"))
+        }
+        if system.onBattery {
+            s.append(.init(level: .tip, title: "正在使用电池供电",
+                           detail: "插电后 macOS 允许更高的持续功耗；部分机型使用电池时会更早降频。"))
+        }
+        if game.gameModeEligible {
+            s.append(.init(level: .ok, title: "支持 macOS 游戏模式",
+                           detail: "游戏声明了游戏类别（\(game.appCategory ?? "")）。在 macOS 14 及以上全屏运行时，系统会自动开启游戏模式，为游戏优先分配 CPU/GPU，并降低蓝牙手柄延迟。建议使用全屏。"))
+        }
+        if status.configVsync == "1" {
+            s.append(.init(level: .tip, title: "垂直同步开启：跑不满 60 帧时会锁在 30 帧",
+                           detail: "如果游戏里帧数总是 30 左右，多半是这个原因。选择“不限帧”，同样的画质下就能显示显卡实际跑出的帧数（例如 45 帧），而不是被锁的 30 帧。"))
+        }
+        if game.appURL != nil && game.bundledMoltenVK == nil {
+            s.append(.init(level: .tip, title: "游戏包内未找到 MoltenVK",
+                           detail: "未在 .app 中发现 libMoltenVK。如果这个版本没有 Vulkan 渲染器，-rdevice vk 会被忽略，游戏继续使用 OpenGL。"))
+        }
 
         // 渲染器
         if status.vulkanForced {

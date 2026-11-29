@@ -30,6 +30,14 @@ public struct GameInfo: Equatable {
     /// 上次运行时日志里实际使用的渲染器。
     public var lastRenderer: Renderer = .unknown
     public var lastLogDate: Date?
+    /// Info.plist 中的 LSApplicationCategoryType；含 "games" 时 macOS 14+ 全屏会自动开启游戏模式
+    public var appCategory: String?
+    /// 游戏包内自带的 MoltenVK 动态库（存在即说明此版本带 Vulkan 渲染器）
+    public var bundledMoltenVK: URL?
+
+    public init() {}
+
+    public var gameModeEligible: Bool { appCategory?.lowercased().contains("games") == true }
 
     public var displayVersion: String { logVersion ?? bundleVersion ?? "未知" }
     /// 主次版本号，例如 "1.53"，用于与模组 manifest 比对。
@@ -49,10 +57,14 @@ public enum GameInspector {
             if let data = try? Data(contentsOf: plistURL),
                let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
                 info.bundleVersion = (plist["CFBundleShortVersionString"] as? String) ?? (plist["CFBundleVersion"] as? String)
+                info.appCategory = plist["LSApplicationCategoryType"] as? String
                 if let exe = plist["CFBundleExecutable"] as? String {
                     info.arch = machOArch(at: appURL.appendingPathComponent("Contents/MacOS/\(exe)"))
                 }
             }
+        }
+        if let appURL {
+            info.bundledMoltenVK = findMoltenVK(in: appURL)
         }
         if let log = readLogHead(paths.gameLog) {
             info.logVersion = parseVersion(fromLog: log)
@@ -60,6 +72,19 @@ public enum GameInspector {
             info.lastLogDate = (try? paths.gameLog.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         }
         return info
+    }
+
+    /// 在 .app 内查找 libMoltenVK.dylib / MoltenVK.framework。
+    static func findMoltenVK(in app: URL) -> URL? {
+        let fm = FileManager.default
+        let contents = app.appendingPathComponent("Contents")
+        guard let e = fm.enumerator(at: contents, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return nil }
+        for case let u as URL in e {
+            let name = u.lastPathComponent.lowercased()
+            if name.contains("moltenvk") && (name.hasSuffix(".dylib") || name.hasSuffix(".framework")) { return u }
+            if e.level > 4 { e.skipDescendants() }
+        }
+        return nil
     }
 
     /// 只读日志前 256 KB，足够包含初始化信息。

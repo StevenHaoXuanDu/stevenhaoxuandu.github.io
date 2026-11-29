@@ -28,6 +28,33 @@ struct CompatibilityView: View {
                 if let d = model.gameInfo.lastLogDate {
                     Text("日志时间：\(d.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
                 }
+                row("游戏包内 MoltenVK", model.gameInfo.bundledMoltenVK?.lastPathComponent ?? "未找到", ok: model.gameInfo.bundledMoltenVK != nil)
+                row("Steam Overlay", model.status.overlayDisabled ? "已关闭" : "开启", ok: model.status.overlayDisabled)
+            }
+            Section("MoltenVK 参数（launchd 会话）") {
+                if model.status.expectedEnv.isEmpty {
+                    Text("未注入。在“一键优化”页开启“MoltenVK 驱动参数调优”。").foregroundStyle(.secondary)
+                }
+                ForEach(model.status.expectedEnv.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
+                    row(pair.key, "\(model.status.sessionEnv[pair.key] ?? "未设置") / 期望 \(pair.value)", ok: model.status.sessionEnv[pair.key] == pair.value)
+                }
+            }
+            Section("运行中验证（读取游戏进程的真实参数）") {
+                if let live = model.live {
+                    row("进程", "PID \(live.pid)", ok: true)
+                    row("启动参数", live.argv.dropFirst().joined(separator: " "), ok: live.vulkanArgOK)
+                    ForEach(live.envApplied.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
+                        row(pair.key, pair.value ? "已生效" : "未传入游戏", ok: pair.value)
+                    }
+                    row("Metal 性能 HUD", live.hudOn ? "开启" : "关闭", ok: true)
+                } else {
+                    Text("游戏未运行。启动游戏后这里会显示游戏实际收到的启动参数和 MoltenVK 环境变量。").foregroundStyle(.secondary)
+                }
+            }
+            Section("系统") {
+                row("低电量模式", model.system.lowPowerMode ? "开启（会大幅限制性能）" : "关闭", ok: !model.system.lowPowerMode)
+                row("电源", model.system.onBattery ? "电池" : "电源适配器", ok: !model.system.onBattery)
+                row("macOS 游戏模式", model.gameInfo.gameModeEligible ? "支持（全屏时自动开启）" : "游戏未声明游戏类别（\(model.gameInfo.appCategory ?? "无")）", ok: model.gameInfo.gameModeEligible)
             }
             Section("配置文件") {
                 row("config.cfg", model.paths.globalConfig.path, ok: model.config != nil)
@@ -240,8 +267,19 @@ struct GuideView: View {
                     Text("本工具修改了什么").font(.title3).bold()
                     Text("""
                     1. ~/Library/Application Support/Euro Truck Simulator 2/config.cfg —— 游戏的全局图形与性能变量。
-                    2. ~/Library/Application Support/Steam/userdata/<账号>/config/localconfig.vdf —— Steam 中 ETS2 的启动选项，加入 -rdevice vk。
+                    2. ~/Library/Application Support/Steam/userdata/<账号>/config/localconfig.vdf —— Steam 中 ETS2 的启动选项（-rdevice vk、-nointro）和游戏内界面（Overlay）开关。
+                    3. launchd 用户会话环境变量 + ~/Library/LaunchAgents/io.github.ets2macoptimizer.env.plist —— MoltenVK 驱动参数。这些变量对之后启动的其他 MoltenVK 程序同样生效，而且都不改变画面；还原时会全部移除。
                     本工具不修改游戏 .app 内的任何文件，也不修改 base.scs 等游戏资源，因此 Steam 的“验证游戏文件完整性”不会报错，游戏更新也不会冲掉或被本工具破坏。
+                    """)
+                    Text("关于“同等画质帧数翻倍”").font(.title3).bold()
+                    Text("""
+                    同等画质下的提升来自四个地方，叠加后的效果取决于你的机器和场景：
+                    1. OpenGL → Vulkan（MoltenVK → Metal）：macOS 的 OpenGL 停在 4.1，在 Apple Silicon 上还要经过一层转换，CPU 开销很大。这是最大的一块，CPU 瓶颈场景（城市、路口、车多）收益最明显。
+                    2. 解除垂直同步的 30 帧锁：60Hz 屏幕上，显卡如果只能跑 45 帧，开着垂直同步实际只显示 30 帧。关掉后画面不变，就能显示 45 帧。
+                    3. MoltenVK 驱动参数：异步提交让渲染线程不用等 Metal；并行编译着色器减少卡顿。
+                    4. 系统层面：关闭 Steam Overlay；避免低电量模式和电池供电；全屏触发 macOS 游戏模式。
+                    如果上次运行已经是 Vulkan、而且已经不限帧，剩下的空间就主要靠第 3、4 项，翻倍通常达不到。GPU 已经满载时（高分辨率、4K 外接显示器），只有降低分辨率或效果才能继续提帧，这就不是同等画质了。
+                    请用“性能测试”按钮打开 Metal HUD，在同一地点、同一天气、同一时间，分别记录优化前后的帧数。
                     """)
                     Text("为什么不做二进制补丁").font(.title3).bold()
                     Text("""

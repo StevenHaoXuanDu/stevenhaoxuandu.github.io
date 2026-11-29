@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import ETS2Core
+import IOKit.ps
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -16,18 +17,26 @@ final class AppModel: ObservableObject {
     @Published var suggestions: [Suggestion] = []
     @Published var backupList: [BackupManifest] = []
     @Published var loadError: String?
+    @Published var system = SystemConditions()
+    /// 游戏运行时，从进程参数中读取到的实际启动参数与环境变量
+    @Published var live: LiveVerification?
+    @Published var benchmarkOn = false
 
     // 运行状态
     @Published var isGameRunning = false
     @Published var isSteamRunning = false
     @Published var busy = false
+    @Published var busyMessage = ""
 
     // 选择
     @Published var profile: OptimizationProfile {
         didSet { UserDefaults.standard.set(profile.rawValue, forKey: "profile"); rebuildPlan() }
     }
-    @Published var framePolicy: FramePolicy {
-        didSet { UserDefaults.standard.set(framePolicy.rawValue, forKey: "framePolicy"); rebuildPlan() }
+    @Published var options: OptimizationOptions {
+        didSet {
+            if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: "options") }
+            rebuildPlan()
+        }
     }
 
     // 提示
@@ -43,18 +52,21 @@ final class AppModel: ObservableObject {
     }
     var isFanless: Bool? { fanlessOverride ?? MacModel.isFanless(modelIdentifier: modelIdentifier) }
 
+    private var liveTimer: Timer?
+
     struct AlertInfo: Identifiable {
         let id = UUID()
         let title: String
         let message: String
         var offerQuitSteam = false
+        var offerRestartSteam = false
     }
 
     init() {
         optimizer = Optimizer(paths: paths)
         let d = UserDefaults.standard
         profile = OptimizationProfile(rawValue: d.string(forKey: "profile") ?? "") ?? .equivalent
-        framePolicy = FramePolicy(rawValue: d.string(forKey: "framePolicy") ?? "") ?? .vsync
+        options = d.data(forKey: "options").flatMap { try? JSONDecoder().decode(OptimizationOptions.self, from: $0) } ?? OptimizationOptions()
         let f = d.object(forKey: "fanless") as? Int ?? -1
         fanlessOverride = f < 0 ? nil : f == 1
         thermal = ThermalMonitor()
@@ -62,8 +74,22 @@ final class AppModel: ObservableObject {
             self?.gameSessionEnded(hadThermalPressure: hadThermalPressure)
         }
         thermal.onRunningStateChanged = { [weak self] game, steam in
-            self?.isGameRunning = game
-            self?.isSteamRunning = steam
+            guard let self else { return }
+            self.isGameRunning = game
+            self.isSteamRunning = steam
+            self.updateLiveVerification()
+        }
+        // 游戏运行时每 10 秒验证一次进程参数；同时刷新电源状态
+        liveTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.updateSystemConditions()
+                self.updateLiveVerification()
+            }
+        }
+        _ = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in self.updateSystemConditions() }
         }
         refresh()
     }
@@ -88,9 +114,13 @@ final class AppModel: ObservableObject {
             config = nil
             loadError = error.localizedDescription
         }
+        let state = optimizer.loadState()
         status = optimizer.status(gameInfo: gameInfo)
         backupList = optimizer.backups.list()
-        thermal.autoProtect = optimizer.loadState().autoThermalProtection
+        thermal.autoProtect = state.autoThermalProtection
+        benchmarkOn = state.benchmarkHUD
+        updateSystemConditions()
+        updateLiveVerification()
         rebuildPlan()
 
         let info = gameInfo, p = paths
@@ -105,11 +135,40 @@ final class AppModel: ObservableObject {
     }
 
     func rebuildPlan() {
-        plan = config == nil ? nil : try? optimizer.plan(profile: profile, framePolicy: framePolicy)
+        plan = config == nil ? nil : try? optimizer.plan(profile: profile, options: options)
     }
 
     func rebuildSuggestions() {
-        suggestions = Advisor.suggestions(game: gameInfo, config: config, status: status, mods: mods, isFanless: isFanless)
+        suggestions = Advisor.suggestions(game: gameInfo, config: config, status: status, mods: mods,
+                                          isFanless: isFanless, system: system, live: live)
+    }
+
+    func updateSystemConditions() {
+        var s = SystemConditions()
+        s.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+           let cf = IOPSGetProvidingPowerSourceType(blob)?.takeUnretainedValue() {
+            s.onBattery = (cf as String) == kIOPMBatteryPowerKey
+        }
+        if s != system {
+            system = s
+            rebuildSuggestions()
+        }
+    }
+
+    /// 读取运行中游戏进程的真实 argv / 环境变量，验证 Vulkan 与 MoltenVK 参数是否生效。
+    func updateLiveVerification() {
+        guard isGameRunning, let pid = thermal.gamePID,
+              let data = ProcessInspector.procArgs(pid: pid),
+              let parsed = ProcArgs.parse(data) else {
+            if live != nil { live = nil; rebuildSuggestions() }
+            return
+        }
+        let v = LiveVerification(pid: pid, argv: parsed.argv, env: parsed.env, expected: optimizer.loadState().installedEnv)
+        if v != live {
+            live = v
+            rebuildSuggestions()
+        }
     }
 
     // MARK: 一键优化
@@ -128,11 +187,12 @@ final class AppModel: ObservableObject {
         defer { busy = false }
         do {
             let report = try optimizer.apply(plan, gameRunning: isGameRunning, steamRunning: isSteamRunning)
-            var msg = "已应用「\(plan.profile.name)」。\n修改了 \(report.changedKeys.count) 项配置"
+            var msg = "已应用「\(plan.profile.name)」。\n修改了 \(report.changedKeys.count) 项游戏配置"
             if report.launchOptionsWritten > 0 { msg += "，并为 \(report.launchOptionsWritten) 个 Steam 账号写入 -rdevice vk" }
+            if report.envChanged { msg += "，注入 \(plan.options.environment.count) 项 MoltenVK 参数" }
             msg += "。\n优化前的文件已备份（\(report.backupID ?? "")）。"
             if !report.warnings.isEmpty { msg += "\n\n⚠️ " + report.warnings.joined(separator: "\n⚠️ ") }
-            alert = .init(title: "优化完成", message: msg, offerQuitSteam: isSteamRunning && !report.warnings.isEmpty)
+            alert = .init(title: "优化完成", message: msg, offerRestartSteam: report.needsSteamRestart || isSteamRunning)
         } catch {
             alert = .init(title: "优化失败", message: error.localizedDescription)
         }
@@ -143,7 +203,7 @@ final class AppModel: ObservableObject {
         thermal.refreshRunningState()
         do {
             let keys = try optimizer.restoreOriginal(gameRunning: isGameRunning, steamRunning: isSteamRunning)
-            alert = .init(title: "已还原", message: "已恢复 \(keys.count) 项为优化前的原值：\n\(keys.joined(separator: ", "))\n\n你在游戏中做的其他设置未被改动。")
+            alert = .init(title: "已还原", message: "已恢复 \(keys.count) 项为优化前的原值：\n\(keys.joined(separator: ", "))\n\n你在游戏中做的其他设置没有被改动。")
         } catch OptimizerError.steamRunning {
             alert = .init(title: "请先退出 Steam", message: OptimizerError.steamRunning.localizedDescription, offerQuitSteam: true)
         } catch {
@@ -165,6 +225,24 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
+    // MARK: 性能测试
+
+    /// 开启 Metal HUD 并重启 Steam 启动游戏；游戏退出后自动关闭 HUD。
+    func startBenchmark() {
+        do {
+            try optimizer.setBenchmarkHUD(true)
+            benchmarkOn = true
+            restartSteamAndLaunch()
+        } catch {
+            alert = .init(title: "无法开启性能测试", message: error.localizedDescription)
+        }
+    }
+
+    func stopBenchmark() {
+        try? optimizer.setBenchmarkHUD(false)
+        benchmarkOn = false
+    }
+
     // MARK: 散热保护
 
     func setAutoThermal(_ on: Bool) {
@@ -174,27 +252,30 @@ final class AppModel: ObservableObject {
         thermal.autoProtect = on
     }
 
-    /// 游戏退出后：若本次游戏中出现过热（serious/critical），自动切换到散热方案。
+    /// 游戏退出后：关闭性能测试 HUD；若本次游戏中出现过热（serious/critical）且开启了保护，自动切换到散热方案。
     private func gameSessionEnded(hadThermalPressure: Bool) {
+        if optimizer.loadState().benchmarkHUD { stopBenchmark() }
         guard hadThermalPressure, thermal.autoProtect else { refresh(); return }
         var s = optimizer.loadState()
         s.thermalEventsLastSession += 1
         try? optimizer.saveState(s)
         guard s.appliedProfile != .thermal else { refresh(); return }
-        // 等游戏把 config.cfg 写完再修改
         Task { @MainActor [weak self] in
+            // 等游戏把 config.cfg 写完再修改
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let self else { return }
             self.thermal.refreshRunningState()
+            var opts = self.options
+            opts.framePolicy = .vsync
             guard !self.isGameRunning,
-                  let plan = try? self.optimizer.plan(profile: .thermal, framePolicy: .vsync),
+                  let plan = try? self.optimizer.plan(profile: .thermal, options: opts),
                   (try? self.optimizer.apply(plan, gameRunning: false, steamRunning: self.isSteamRunning)) != nil else {
                 self.refresh(); return
             }
             self.profile = .thermal
             self.refresh()
             self.alert = .init(title: "已自动启用散热保护",
-                               message: "刚才的游戏过程中 Mac 进入了较高的热压力状态（系统已降频）。已切换到「无风扇散热保护」方案，下次启动游戏生效。可随时切回其他方案。")
+                               message: "刚才的游戏过程中 Mac 进入了较高的热压力状态（系统已经降频）。已切换到「无风扇散热保护」方案，下次启动游戏生效。你随时可以切回其他方案。")
         }
     }
 
@@ -234,7 +315,9 @@ final class AppModel: ObservableObject {
     }
 
     func launchWithVulkan() {
-        if let url = SteamLaunchOptions.launchURL() { NSWorkspace.shared.open(url) }
+        if let url = SteamLaunchOptions.launchURL(extraArgs: SteamLaunchOptions.vulkanArgs + options.extraLaunchArgs) {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func quitSteam() {
@@ -243,6 +326,54 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             self?.thermal.refreshRunningState()
         }
+    }
+
+    /// 退出 Steam → 等它完全退出（期间若有待写入的启动选项就写入）→ 通过 steam:// 链接重新启动 Steam 并运行游戏。
+    /// 重新启动的 Steam 会继承 launchd 会话中的 MoltenVK 变量，游戏再从 Steam 继承。
+    func restartSteamAndLaunch() {
+        guard !isGameRunning else {
+            alert = .init(title: "请先退出游戏", message: OptimizerError.gameRunning.localizedDescription)
+            return
+        }
+        busy = true
+        busyMessage = "正在重启 Steam…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let steamApps = NSRunningApplication.runningApplications(withBundleIdentifier: ThermalMonitor.steamBundleID)
+            steamApps.forEach { $0.terminate() }
+            for _ in 0..<60 where !steamApps.allSatisfy(\.isTerminated) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            self.thermal.refreshRunningState()
+            if self.isSteamRunning {
+                self.busy = false
+                self.alert = .init(title: "Steam 没有退出", message: "请手动退出 Steam（菜单栏 Steam → 退出 Steam）后再试。")
+                return
+            }
+            // Steam 已退出：补写之前因 Steam 运行而跳过的启动选项与 Overlay
+            if let plan = try? self.optimizer.plan(profile: self.profile, options: self.options),
+               self.optimizer.loadState().appliedProfile != nil,
+               plan.launchOptions.contains(where: \.willChange) {
+                _ = try? self.optimizer.apply(plan, gameRunning: false, steamRunning: false)
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            self.launchWithVulkan()
+            self.busy = false
+            self.busyMessage = ""
+            self.refresh()
+        }
+    }
+}
+
+/// 读取同一用户下其他进程的参数与环境变量（sysctl KERN_PROCARGS2）。
+enum ProcessInspector {
+    static func procArgs(pid: pid_t) -> Data? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return nil }
+        return Data(buf.prefix(size))
     }
 }
 

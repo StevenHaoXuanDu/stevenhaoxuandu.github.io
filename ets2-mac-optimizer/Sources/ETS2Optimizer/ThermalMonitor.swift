@@ -23,6 +23,8 @@ final class ThermalMonitor: ObservableObject {
     @Published private(set) var sessionPeak: ProcessInfo.ThermalState = .nominal
     @Published private(set) var gameRunning = false
     @Published private(set) var steamRunning = false
+    /// 正在运行的游戏进程 ID
+    private(set) var gamePID: pid_t?
 
     var gameAppURL: URL?
     var autoProtect = false
@@ -62,7 +64,9 @@ final class ThermalMonitor: ObservableObject {
 
     func refreshRunningState() {
         let apps = NSWorkspace.shared.runningApplications
-        let game = apps.contains(where: isGame)
+        let gameApp = apps.first(where: isGame)
+        let game = gameApp != nil
+        gamePID = gameApp?.processIdentifier
         let steam = apps.contains { $0.bundleIdentifier == Self.steamBundleID }
         let wasRunning = gameRunning
         gameRunning = game

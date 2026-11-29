@@ -89,16 +89,60 @@ public struct TweakRule: Identifiable, Equatable {
 }
 
 public enum FramePolicy: String, CaseIterable, Codable, Identifiable {
-    case vsync      // 垂直同步：帧率锁定屏幕刷新率，省电、降温
     case unlimited  // 解除帧率限制
+    case vsync      // 垂直同步：帧率锁定屏幕刷新率，省电、降温
 
     public var id: String { rawValue }
     public var label: String {
         switch self {
-        case .vsync: return "垂直同步（锁定屏幕刷新率，更省电更凉）"
-        case .unlimited: return "解除帧率限制（关闭垂直同步）"
+        case .unlimited: return "不限帧（追求最高帧数，推荐）"
+        case .vsync: return "垂直同步（更省电更凉，可能被锁 30 帧）"
         }
     }
+
+    public var explanation: String {
+        switch self {
+        case .unlimited:
+            return "60Hz 屏幕上，如果显卡只能跑到 45 帧，开着垂直同步时每帧都要等下一次刷新，实际只有 30 帧。关掉垂直同步，同样的画质就能显示 45 帧，接近 1.5 倍。窗口模式下由系统合成器呈现，一般不会撕裂。"
+        case .vsync:
+            return "帧率被锁在屏幕刷新率，GPU 不空转，发热和耗电最低。跑不满 60 帧时会掉到 30 帧。"
+        }
+    }
+}
+
+/// 除方案外的附加选项（全部不影响画质）。
+public struct OptimizationOptions: Codable, Equatable {
+    public var framePolicy: FramePolicy = .unlimited
+    /// 注入 MoltenVK 性能参数
+    public var moltenVK = true
+    /// 同时启用实验性 MoltenVK 参数
+    public var moltenVKExperimental = false
+    /// 关闭 Steam 游戏内界面（Overlay），减少注入开销与卡顿
+    public var disableSteamOverlay = true
+    /// 跳过开场动画（加快启动）
+    public var skipIntro = true
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey { case framePolicy, moltenVK, moltenVKExperimental, disableSteamOverlay, skipIntro }
+
+    /// 宽松解码：新增字段缺失时使用默认值。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = OptimizationOptions()
+        framePolicy = (try? c.decodeIfPresent(FramePolicy.self, forKey: .framePolicy)) ?? d.framePolicy
+        moltenVK = (try? c.decodeIfPresent(Bool.self, forKey: .moltenVK)) ?? d.moltenVK
+        moltenVKExperimental = (try? c.decodeIfPresent(Bool.self, forKey: .moltenVKExperimental)) ?? d.moltenVKExperimental
+        disableSteamOverlay = (try? c.decodeIfPresent(Bool.self, forKey: .disableSteamOverlay)) ?? d.disableSteamOverlay
+        skipIntro = (try? c.decodeIfPresent(Bool.self, forKey: .skipIntro)) ?? d.skipIntro
+    }
+
+    public var environment: [String: String] {
+        guard moltenVK else { return [:] }
+        return Dictionary(uniqueKeysWithValues: MoltenVKTuning.tweaks(includeExperimental: moltenVKExperimental).map { ($0.key, $0.value) })
+    }
+
+    public var extraLaunchArgs: [String] { skipIntro ? ["-nointro"] : [] }
 }
 
 public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
@@ -122,7 +166,7 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
     public var summary: String {
         switch self {
         case .equivalent:
-            return "画面与原版完全一致。强制 Vulkan（MoltenVK）渲染替代过时的 OpenGL，这是 Apple Silicon 上最主要的性能来源。"
+            return "画面与原版完全一致。强制 Vulkan（MoltenVK）渲染替代过时的 OpenGL，并调优 MoltenVK 驱动参数、帧率策略和 Steam 开销。这是 Apple Silicon 上性能提升的主要来源。"
         case .balanced:
             return "在“画质等效”基础上，为阴影贴图、渲染缩放、交通/植被密度、后视镜分辨率等设置上限。只有高于上限的值会被降低。"
         case .thermal:
@@ -131,7 +175,8 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
     }
 
     /// 该方案包含的全部规则。
-    public func rules(framePolicy: FramePolicy) -> [TweakRule] {
+    public func rules(options: OptimizationOptions) -> [TweakRule] {
+        let framePolicy = options.framePolicy
         var r: [TweakRule] = []
 
         // —— 画质等效：所有方案都包含 ——
@@ -154,6 +199,11 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
                            title: "道路分段缓冲区 ≥ 256 MB",
                            detail: "增大道路几何缓冲区，减少大城市/复杂路口处的缓冲区重建。仅当 config.cfg 中存在该项时修改。",
                            impact: .unchanged, experimental: true))
+
+        r.append(TweakRule("r_use_depth_bounds", .set("1"), .postFX,
+                           title: "深度边界测试加速光照",
+                           detail: "引擎自带的光照计算加速，只在硬件支持时生效，不影响画面。仅当 config.cfg 中存在该项时修改。",
+                           impact: .unchanged))
 
         guard self != .equivalent else { return r }
 

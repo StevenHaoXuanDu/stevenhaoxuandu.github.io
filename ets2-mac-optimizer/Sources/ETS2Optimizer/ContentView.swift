@@ -56,7 +56,19 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay {
+            if model.busy && !model.busyMessage.isEmpty {
+                ProgressView(model.busyMessage)
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
         .alert(item: $model.alert) { info in
+            if info.offerRestartSteam {
+                return Alert(title: Text(info.title), message: Text(info.message),
+                             primaryButton: .default(Text("重启 Steam 并以 Vulkan 启动")) { model.restartSteamAndLaunch() },
+                             secondaryButton: .cancel(Text("稍后")))
+            }
             if info.offerQuitSteam {
                 return Alert(title: Text(info.title), message: Text(info.message),
                              primaryButton: .default(Text("退出 Steam")) { model.quitSteam() },
@@ -141,9 +153,11 @@ struct OptimizeView: View {
                        detail: model.appURL == nil ? "未找到游戏" : model.gameInfo.arch.description,
                        color: model.appURL == nil ? .red : .secondary)
             StatusCard(title: "渲染器",
-                       value: model.status.vulkanForced ? "Vulkan 已强制" : "未强制 Vulkan",
-                       detail: "上次运行：\(model.gameInfo.lastRenderer.rawValue)",
-                       color: model.status.vulkanForced ? .green : .orange)
+                       value: model.live.map { $0.vulkanArgOK ? "运行中 · Vulkan ✓" : "运行中 · 未用 Vulkan" }
+                           ?? (model.status.vulkanForced ? "Vulkan 已强制" : "未强制 Vulkan"),
+                       detail: model.live.map { $0.allEnvOK ? "MoltenVK 参数已生效" : "MoltenVK 参数未生效" }
+                           ?? "上次运行：\(model.gameInfo.lastRenderer.rawValue)",
+                       color: (model.live?.vulkanArgOK ?? model.status.vulkanForced) ? .green : .orange)
             StatusCard(title: "当前优化状态",
                        value: model.status.appliedProfile?.name ?? "未优化",
                        detail: model.status.appliedProfile == nil ? "原版配置"
@@ -164,14 +178,21 @@ struct OptimizeView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(model.profile.summary).font(.callout).foregroundStyle(.secondary)
-                Picker("帧率策略", selection: $model.framePolicy) {
+                Divider()
+                Picker("帧率策略", selection: $model.options.framePolicy) {
                     ForEach(FramePolicy.allCases) { Text($0.label).tag($0) }
                 }
                 .disabled(model.profile == .thermal)
-                if model.profile == .thermal {
-                    Text("散热方案固定使用垂直同步。").font(.caption).foregroundStyle(.secondary)
-                }
-            }
+                Text(model.profile == .thermal ? "散热方案固定使用垂直同步。" : model.options.framePolicy.explanation)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Text("Vulkan 底层优化（都不影响画质）").font(.subheadline).bold()
+                Toggle("MoltenVK 驱动参数调优（异步提交、并行编译着色器、精简日志、GPU 超时恢复）", isOn: $model.options.moltenVK)
+                Toggle("同时启用实验性参数（Metal 参数缓冲区、MTLHeap）", isOn: $model.options.moltenVKExperimental)
+                    .disabled(!model.options.moltenVK)
+                    .padding(.leading, 20)
+                Toggle("关闭 Steam 游戏内界面（Overlay），减少注入开销与卡顿", isOn: $model.options.disableSteamOverlay)
+                Toggle("跳过开场动画（-nointro），加快启动", isOn: $model.options.skipIntro)
             .padding(6)
         } label: { Text("选择方案").font(.headline) }
     }
@@ -208,13 +229,36 @@ struct OptimizeView: View {
                     }
                     .frame(minHeight: 260, idealHeight: 340)
 
+                    if !plan.environment.isEmpty {
+                        Text("MoltenVK 驱动参数").font(.subheadline).bold().padding(.top, 4)
+                        ForEach(plan.environment) { e in
+                            HStack(alignment: .top) {
+                                Image(systemName: e.willChange ? "arrow.right.circle" : "checkmark.circle")
+                                    .foregroundStyle(e.willChange ? .blue : .green)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 4) {
+                                        Text(e.tweak.title)
+                                        if e.tweak.experimental { Text("实验").font(.caption2).padding(.horizontal, 4).background(Color.yellow.opacity(0.3), in: Capsule()) }
+                                        ImpactBadge(impact: .unchanged)
+                                    }
+                                    Text("\(e.tweak.key)：\(e.current ?? "默认")  →  \(e.tweak.value)")
+                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    Text(e.tweak.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
                     ForEach(plan.launchOptions, id: \.vdf) { lo in
                         HStack(alignment: .top) {
                             Image(systemName: lo.willChange ? "arrow.right.circle" : "checkmark.circle").foregroundStyle(lo.willChange ? .blue : .green)
-                            VStack(alignment: .leading) {
-                                Text("Steam 启动选项（账号 \(lo.vdf.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent)）")
-                                Text("\(lo.before?.isEmpty == false ? lo.before! : "（空）")  →  \(lo.after)")
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Steam（账号 \(lo.accountID)）")
+                                Text("启动选项：\(lo.before?.isEmpty == false ? lo.before! : "（空）")  →  \(lo.after)")
                                     .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                if let after = lo.overlayAfter {
+                                    Text("游戏内界面 Overlay：\(lo.overlayBefore == "0" ? "关" : "开")  →  \(after == "0" ? "关" : "开")")
+                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -222,7 +266,7 @@ struct OptimizeView: View {
                         Label("未找到 Steam 账号配置，无法写入启动选项。可使用“以 Vulkan 启动”按钮。", systemImage: "info.circle")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Text("将修改 \(plan.effectiveChanges.count) 项 · 最大画质影响：\(plan.maxImpact.label)")
+                    Text("将修改 \(plan.totalChangeCount) 项 · 最大画质影响：\(plan.maxImpact.label)")
                         .font(.callout).bold()
                 }
                 .padding(6)
@@ -273,9 +317,18 @@ struct OptimizeView: View {
 
             Spacer()
 
-            Button { model.launchWithVulkan() } label: { Label("以 Vulkan 启动游戏", systemImage: "play.fill") }
+            Button {
+                if model.benchmarkOn { model.stopBenchmark() } else { model.startBenchmark() }
+            } label: {
+                Label(model.benchmarkOn ? "关闭性能 HUD" : "性能测试", systemImage: "speedometer")
+            }
+            .controlSize(.large)
+            .help("开启 Metal 性能 HUD（实时帧率、GPU 时间）并重启 Steam 启动游戏，用来对比优化前后的帧数。游戏退出后自动关闭。")
+
+            Button { model.restartSteamAndLaunch() } label: { Label("重启 Steam 并以 Vulkan 启动", systemImage: "play.fill") }
                 .controlSize(.large)
-                .help("通过 steam://run/227300//-rdevice vk/ 启动，即使启动选项未写入也能使用 Vulkan")
+                .disabled(model.isGameRunning || model.busy)
+                .help("退出 Steam，写入待生效的设置，再通过 steam://run/227300//-rdevice vk/ 重新启动。这样 MoltenVK 参数会传给游戏。")
         }
         .padding(14)
     }

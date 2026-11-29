@@ -45,6 +45,10 @@ final class AppModel: ObservableObject {
     @Published var freeDiskBytes: Int64?
     lazy var swapper = MoltenVKSwapper(toolData: paths.toolData, run: { AppModel.runAll($0, $1) })
 
+    // 崩溃分析
+    @Published var lastCrash: CrashDiagnosis?
+    var crashReportsDir: URL { paths.home.appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true) }
+
     // 底层运行环境
     @Published var steamArch: BinaryArch = .unknown
     @Published var runningArch: RuntimeArch?
@@ -93,6 +97,7 @@ final class AppModel: ObservableObject {
         let message: String
         var offerQuitSteam = false
         var offerRestartSteam = false
+        var crashFix: CrashDiagnosis?
     }
 
     init() {
@@ -131,6 +136,79 @@ final class AppModel: ObservableObject {
         refresh()
         loadPhotos()
         refreshResources()
+        healEnvironment()
+        checkCrashes(announce: true)
+    }
+
+    // MARK: 崩溃分析与自愈
+
+    /// 清除旧版本默认注入、现已确认会导致崩溃的 MoltenVK 参数（异步队列提交等）。
+    func healEnvironment() {
+        guard let removed = try? optimizer.reconcileEnvironment(options: options), !removed.isEmpty else { return }
+        refresh()
+        alert = .init(title: "已修复导致游戏崩溃的设置",
+                      message: "旧版本默认开启的“异步队列提交”会让 ETS2 在启动或切换全屏时崩溃（崩溃线程 MoltenVKQueue…Dispatch）。已移除：\n\(removed.joined(separator: "\n"))\n\n正在运行的 Steam 仍保留旧设置，需要重启 Steam 才生效。",
+                      offerRestartSteam: isSteamRunning)
+    }
+
+    /// 读取最新的游戏崩溃报告并诊断。announce 为 true 时，若有本次未提示过的新崩溃则弹出修复提示。
+    func checkCrashes(announce: Bool) {
+        let files = CrashAnalyzer.reportFiles(in: crashReportsDir)
+        guard let latest = files.first,
+              let text = try? String(contentsOf: latest, encoding: .utf8),
+              let report = CrashAnalyzer.parse(text, file: latest) else {
+            lastCrash = nil
+            return
+        }
+        let state = optimizer.loadState()
+        let diag = CrashAnalyzer.diagnose(report, moltenVKReplaced: swapper.isSwapped(),
+                                          asyncSubmitInjected: state.installedEnv["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"] == "0",
+                                          experimentalOn: options.moltenVKExperimental,
+                                          gameHasARM64: gameInfo.arch == .universal || gameInfo.arch == .arm64)
+        lastCrash = diag
+        let seenKey = "lastAnnouncedCrash"
+        guard announce, UserDefaults.standard.string(forKey: seenKey) != latest.lastPathComponent else { return }
+        UserDefaults.standard.set(latest.lastPathComponent, forKey: seenKey)
+        // 只提示最近 3 天内的崩溃
+        let modified = (try? latest.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        guard Date().timeIntervalSince(modified) < 3 * 86400 else { return }
+        alert = .init(title: diag.title,
+                      message: diag.detail + (diag.actions.isEmpty ? "" : "\n\n一键修复将：" + diag.actions.map(\.label).joined(separator: "、") + "。"),
+                      crashFix: diag.actions.isEmpty ? nil : diag)
+    }
+
+    /// 执行诊断给出的修复动作。
+    func applyCrashFix(_ d: CrashDiagnosis) {
+        var notes: [String] = []
+        for a in d.actions {
+            switch a {
+            case .disableAsyncSubmit, .disableExperimentalMVK:
+                if options.moltenVKExperimental { options.moltenVKExperimental = false }
+                _ = try? optimizer.reconcileEnvironment(options: options)
+                // 防止旧会话残留
+                optimizer.injector.unset("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS")
+                notes.append(a.label)
+            case .disableHUD:
+                stopBenchmark()
+                optimizer.injector.unset(MoltenVKTuning.hud.key)
+                notes.append(a.label)
+            case .restoreMoltenVK:
+                if swapper.isSwapped(), (try? swapper.restore()) != nil { notes.append(a.label) }
+            case .restartSteam, .launchNative:
+                break
+            }
+        }
+        refresh()
+        if d.actions.contains(.launchNative) {
+            restartSteam(launchGame: false) { [weak self] in self?.launchNativeDirect() }
+        } else if d.actions.contains(.restartSteam) {
+            restartSteam(launchGame: true)
+        }
+        alert = .init(title: "已执行修复", message: (notes.isEmpty ? "无需修改设置。" : notes.joined(separator: "\n")) + "\n\n正在重启 Steam 并启动游戏。如果仍然崩溃，请把新的崩溃报告发来。")
+    }
+
+    func openCrashReportsFolder() {
+        NSWorkspace.shared.open(crashReportsDir)
     }
 
     // MARK: 引擎底层
@@ -713,6 +791,11 @@ final class AppModel: ObservableObject {
     /// 游戏退出后：关闭性能测试 HUD；若本次游戏中出现过热（serious/critical）且开启了保护，自动切换到散热方案。
     private func gameSessionEnded(hadThermalPressure: Bool) {
         if optimizer.loadState().benchmarkHUD { stopBenchmark() }
+        // 崩溃报告在进程退出几秒后才写入
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            self?.checkCrashes(announce: true)
+        }
         releaseGameMode()
         scanNewPhotos()
         if blackPhotosThisSession > 0 {
@@ -797,6 +880,11 @@ final class AppModel: ObservableObject {
     /// 退出 Steam → 等它完全退出（期间若有待写入的启动选项就写入）→ 通过 steam:// 链接重新启动 Steam 并运行游戏。
     /// 重新启动的 Steam 会继承 launchd 会话中的 MoltenVK 变量，游戏再从 Steam 继承。
     func restartSteamAndLaunch() {
+        restartSteam(launchGame: true)
+    }
+
+    /// launchGame=false 时只重启 Steam（然后执行 then）。
+    func restartSteam(launchGame: Bool, then: (() -> Void)? = nil) {
         guard !isGameRunning else {
             alert = .init(title: "请先退出游戏", message: OptimizerError.gameRunning.localizedDescription)
             return
@@ -823,9 +911,18 @@ final class AppModel: ObservableObject {
                 _ = try? self.optimizer.apply(plan, gameRunning: false, steamRunning: false)
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            await self.autoQuitHeavyAppsIfEnabled()
-            self.forceGameModeIfEnabled()
-            self.launchWithVulkan()
+            if launchGame {
+                await self.autoQuitHeavyAppsIfEnabled()
+                self.forceGameModeIfEnabled()
+                self.launchWithVulkan()
+            } else {
+                if let steam = AppModel.steamAppURL() {
+                    NSWorkspace.shared.openApplication(at: steam, configuration: NSWorkspace.OpenConfiguration(),
+                                                       completionHandler: { _, _ in })
+                }
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                then?()
+            }
             self.busy = false
             self.busyMessage = ""
             self.refresh()

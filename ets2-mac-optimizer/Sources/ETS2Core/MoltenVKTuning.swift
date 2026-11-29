@@ -15,11 +15,11 @@ public struct EnvTweak: Identifiable, Equatable, Codable {
 }
 
 public enum MoltenVKTuning {
+    /// 默认参数：只包含不改变提交/同步时序的安全项。
+    ///
+    /// 1.0 版曾默认开启异步队列提交（MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0），实测 ETS2 1.60 在
+    /// MoltenVKQueue 派发线程的 presentCAMetalDrawable 中崩溃（帧呈现与交换链重建竞争），已移到实验项。
     public static let standard: [EnvTweak] = [
-        EnvTweak(key: "MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", value: "0",
-                 title: "异步队列提交",
-                 detail: "默认（1）时 vkQueueSubmit/vkQueuePresent 在游戏渲染线程上同步执行；设为 0 后交给后台 GCD 队列，渲染线程可以立刻开始准备下一帧。CPU 瓶颈场景（城市、交通密集）收益最大。",
-                 experimental: false),
         EnvTweak(key: "MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION", value: "1",
                  title: "着色器并行编译",
                  detail: "最大化 Metal 着色器/管线并行编译数（需 macOS 13.3+），减少首次进入新区域、天气变化时的卡顿。",
@@ -32,17 +32,28 @@ public enum MoltenVKTuning {
                  title: "GPU 超时后继续运行",
                  detail: "发生不影响物理设备的 VK_ERROR_DEVICE_LOST 时不把设备标记为丢失，降低长时间游戏中偶发的崩溃。",
                  experimental: false),
-        EnvTweak(key: "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", value: "1",
-                 title: "Metal 参数缓冲区",
-                 detail: "用 Metal 参数缓冲区绑定描述符，官方文档称多数情况下能提升性能。这是新版 MoltenVK 的默认值；游戏自带的旧版可能没有默认开启，这里显式打开。",
-                 experimental: false),
     ]
 
+    /// 实验参数：可能提升 CPU 瓶颈场景帧数，但改变了提交时序或资源绑定方式，有崩溃风险。
     public static let experimental: [EnvTweak] = [
+        EnvTweak(key: "MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", value: "0",
+                 title: "异步队列提交（有崩溃风险）",
+                 detail: "把 vkQueueSubmit/vkQueuePresent 交给后台队列，渲染线程不用等待。已确认会让 ETS2 1.60 在启动或切换全屏时于 presentCAMetalDrawable 崩溃，只建议在新版 MoltenVK 上尝试。",
+                 experimental: true),
+        EnvTweak(key: "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", value: "1",
+                 title: "Metal 参数缓冲区",
+                 detail: "用参数缓冲区绑定描述符，通常降低 CPU 开销。新版 MoltenVK 默认开启；对游戏自带的旧版强制开启可能出现贴图错误或崩溃。",
+                 experimental: true),
         EnvTweak(key: "MVK_CONFIG_USE_MTLHEAP", value: "1",
                  title: "MTLHeap 内存分配",
-                 detail: "在安全的情况下使用 MTLHeap 放置资源，减少纹理/缓冲区分配开销与内存碎片。这是新版 MoltenVK 的默认值，这里对旧版显式开启。",
+                 detail: "在安全的情况下使用 MTLHeap 放置资源，减少分配开销与内存碎片（新版默认值）。",
                  experimental: true),
+    ]
+
+    /// 曾经默认注入、现在认定有风险的变量；检测到残留时自动清除。
+    public static let retiredDefaults: [String: String] = [
+        "MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS": "0",
+        "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS": "1",
     ]
 
     /// Metal 性能 HUD：在画面右上角显示帧率、帧时间、GPU 时间，用于对比优化前后的帧数。

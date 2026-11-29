@@ -9,7 +9,7 @@
 | 功能 | 实现方式 |
 |---|---|
 | 强制 Vulkan（MoltenVK） | 往 Steam 的 `localconfig.vdf` 写入启动参数 `-rdevice vk`，同时在 `config.cfg` 写入 `r_device "vk"`；另提供 `steam://run/227300//-rdevice vk/` 一键启动 |
-| MoltenVK 驱动调优 | 通过 `launchctl setenv` 和登录项注入 MoltenVK 参数：`MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0`（异步提交）、`MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION=1`（并行编译着色器）、`MVK_CONFIG_LOG_LEVEL=1`、`MVK_CONFIG_RESUME_LOST_DEVICE=1`；可选的实验性参数：参数缓冲区、MTLHeap |
+| MoltenVK 驱动调优 | 通过 `launchctl setenv` 和登录项注入 MoltenVK 参数：`MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION=1`（并行编译着色器）、`MVK_CONFIG_LOG_LEVEL=1`、`MVK_CONFIG_RESUME_LOST_DEVICE=1`。可选的实验性参数（默认关闭）：异步队列提交、参数缓冲区、MTLHeap。**异步队列提交已确认会导致 ETS2 1.60 崩溃**，故从默认项中移除；旧版本注入的该参数会在新版本启动时自动清除 |
 | 解除 30 帧锁 | 默认不限帧：60Hz 屏幕上，开着垂直同步而跑不满 60 帧时会被锁在 30 帧 |
 | Steam 开销 | 关闭 ETS2 的 Steam 游戏内界面（`OverlayAppEnable 0`），加入 `-nointro` |
 | 运行中验证 | 用 `sysctl(KERN_PROCARGS2)` 读取游戏进程实际收到的启动参数和环境变量，确认 Vulkan 和 MoltenVK 参数真的生效 |
@@ -30,6 +30,7 @@
 | MoltenVK 一键自动升级 | 通过 GitHub API 获取 KhronosGroup/MoltenVK 最新正式版，下载 macOS 资源包，解压后定位 `dynamic/dylib/macOS/libMoltenVK.dylib`，再走与手动替换相同的校验和备份流程 |
 | 停用刷屏模组 | 日志里报错最多的本地模组可一键移出 `mod/`（移到 `mod_disabled_by_optimizer/`），随时恢复 |
 | 启动前清理后台（可选） | 启动游戏前自动退出建议退出的应用（默认关闭；应用会照常询问是否保存） |
+| 崩溃分析与自愈 | 读取 `~/Library/Logs/DiagnosticReports/eurotrucks2-*.ips`，定位崩溃线程和模块：MoltenVK 异步提交队列、Metal HUD 注入、替换过的 MoltenVK、Rosetta 转译。提供一键修复（关闭相关参数、换回原版 MoltenVK、重启 Steam），游戏崩溃退出后会自动提示 |
 | 日志诊断 | 分析 `game.log.txt` 的错误和警告，合并同类消息，找出报错最多的模组。不断报错的模组会造成持续卡顿 |
 | 安装位置与磁盘 | 检查游戏是否装在外置或网络磁盘上，以及系统盘剩余空间（交换区和着色器缓存都在系统盘上） |
 | 渲染参数优化 | 直接修改 `config.cfg`：阴影贴图/质量、草地与植被密度上限、交通密度上限、LOD 距离、后视镜距离/分辨率、反射、渲染缩放 |

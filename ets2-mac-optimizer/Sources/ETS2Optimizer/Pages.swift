@@ -582,6 +582,27 @@ struct EngineView: View {
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
 
+            Section("崩溃分析（~/Library/Logs/DiagnosticReports）") {
+                if let c = model.lastCrash {
+                    Text(c.title).bold()
+                    LabeledContent("崩溃报告", value: c.report.file?.lastPathComponent ?? "")
+                    LabeledContent("游戏版本", value: c.report.appVersion ?? "未知")
+                    LabeledContent("崩溃线程", value: c.report.crashedQueue ?? "未知")
+                    LabeledContent("运行方式", value: c.report.translated ? "Rosetta 转译（Intel 代码）" : "原生")
+                    Text(c.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        if !c.actions.isEmpty {
+                            Button("一键修复（\(c.actions.map(\.label).joined(separator: "、"))）") { model.applyCrashFix(c) }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        Button("打开崩溃报告文件夹") { model.openCrashReportsFolder() }
+                    }
+                } else {
+                    Text("没有发现游戏崩溃报告。").foregroundStyle(.secondary)
+                }
+                Button("重新检查") { model.checkCrashes(announce: false) }
+            }
+
             Section("游戏日志诊断（game.log.txt）") {
                 if let d = model.logDiagnosis {
                     LabeledContent("日志大小", value: ResourceAdvisor.format(bytes: d.sizeBytes))

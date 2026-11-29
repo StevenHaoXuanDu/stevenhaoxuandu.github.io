@@ -276,7 +276,9 @@ final class OptimizerEndToEndTests: XCTestCase {
         XCTAssertTrue(st1.vulkanForced)
         XCTAssertTrue(st1.overlayDisabled)
         XCTAssertTrue(st1.envActive)
-        XCTAssertEqual(launchd.env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"], "0")
+        XCTAssertEqual(launchd.env["MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION"], "1")
+        // 异步队列提交默认不注入（已知会导致 ETS2 1.60 崩溃）
+        XCTAssertNil(launchd.env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: opt.injector.agentURL.path))
         var vdf1 = try VDF.parse(String(contentsOf: paths.steamLocalConfigs()[0], encoding: .utf8))
         XCTAssertEqual(SteamLaunchOptions.read(vdf1), "-nointro -rdevice vk")
@@ -627,5 +629,92 @@ final class ReleaseAndModToggleTests: XCTestCase {
         try t.restoreAll()
         XCTAssertTrue(FileManager.default.fileExists(atPath: paths.localModFolder.appendingPathComponent("bad_truck.scs").path))
         XCTAssertTrue(t.disabled().isEmpty)
+    }
+}
+
+final class CrashAnalyzerTests: XCTestCase {
+    /// 按用户提供的 ETS2 1.60 崩溃报告（MoltenVKQueue 线程、Rosetta、Metal HUD）精简构造
+    let ips = """
+    {"app_name":"eurotrucks2","timestamp":"2026-11-28 23:27:25.00 -0700","app_version":"1.60.0","bundleID":"com.scssoft.ets2","bug_type":"309"}
+    {
+      "translated" : true,
+      "cpuType" : "X86-64",
+      "exception" : {"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"},
+      "faultingThread" : 1,
+      "threads" : [
+        {"queue":"com.apple.main-thread","frames":[{"imageOffset":1,"imageIndex":0}]},
+        {"triggered":true,"queue":"MoltenVKQueue-0-0-1.0-Dispatch","frames":[
+          {"imageOffset":3721,"symbol":"_Block_object_assign","imageIndex":3},
+          {"imageOffset":136088,"symbol":"MTLDispatchListAppendBlock","imageIndex":4},
+          {"imageOffset":275311,"symbol":"MVKPresentableSwapchainImage::presentCAMetalDrawable(id<MTLCommandBuffer>, MVKImagePresentInfo)","imageIndex":1}
+        ]}
+      ],
+      "usedImages" : [
+        {"name":"eurotrucks2"},
+        {"name":"libMoltenVK.dylib"},
+        {"name":"libMetalMetricsInterpose.dylib"},
+        {"name":"libsystem_blocks.dylib"},
+        {"name":"Metal"},
+        {"size":0,"source":"A","base":0}
+      ]
+    }
+    """
+
+    func testParseAndDiagnose() throws {
+        let r = try XCTUnwrap(CrashAnalyzer.parse(ips))
+        XCTAssertEqual(r.appVersion, "1.60.0")
+        XCTAssertTrue(r.translated)
+        XCTAssertEqual(r.crashedQueue, "MoltenVKQueue-0-0-1.0-Dispatch")
+        XCTAssertTrue(r.inMoltenVK)
+        XCTAssertEqual(r.crashedFrames.last?.image, "libMoltenVK.dylib")
+        XCTAssertNotNil(r.date)
+
+        let d = CrashAnalyzer.diagnose(r, moltenVKReplaced: false, asyncSubmitInjected: true, experimentalOn: false)
+        XCTAssertEqual(d.causes, [.moltenVKAsyncSubmit, .metalHUD, .rosetta])
+        XCTAssertEqual(d.actions, [.disableAsyncSubmit, .disableHUD, .restartSteam])
+        XCTAssertTrue(d.title.contains("异步"))
+
+        let d2 = CrashAnalyzer.diagnose(r, moltenVKReplaced: true, asyncSubmitInjected: false, experimentalOn: true)
+        XCTAssertTrue(d2.actions.contains(.restoreMoltenVK))
+    }
+
+    func testUnrelatedCrash() throws {
+        let other = """
+        {"app_name":"eurotrucks2","app_version":"1.60.0"}
+        {"translated":false,"faultingThread":0,"threads":[{"triggered":true,"frames":[{"imageIndex":0,"symbol":"x"}]}],"usedImages":[{"name":"eurotrucks2"}]}
+        """
+        let r = try XCTUnwrap(CrashAnalyzer.parse(other))
+        let d = CrashAnalyzer.diagnose(r, moltenVKReplaced: false, asyncSubmitInjected: false, experimentalOn: false)
+        XCTAssertTrue(d.causes.isEmpty)
+        XCTAssertTrue(d.actions.isEmpty)
+        XCTAssertNil(CrashAnalyzer.parse("not json"))
+    }
+
+    func testReportFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ips-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data().write(to: dir.appendingPathComponent("eurotrucks2-2026-11-28-232725.ips"))
+        try Data().write(to: dir.appendingPathComponent("Safari-2026-11-28.ips"))
+        XCTAssertEqual(CrashAnalyzer.reportFiles(in: dir).map(\.lastPathComponent), ["eurotrucks2-2026-11-28-232725.ips"])
+    }
+
+    /// 旧版本默认注入的异步提交，在新版本打开时自动清除
+    func testReconcileRemovesRetiredDefaults() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("rec-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let l = FakeLaunchd()
+        let opt = Optimizer(paths: GamePaths(home: home), injector: EnvironmentInjector(home: home, run: { l.run($0, $1) }))
+        var st = OptimizerState()
+        st.installedEnv = ["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS": "0", "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS": "1", "MVK_CONFIG_LOG_LEVEL": "1"]
+        try opt.saveState(st)
+        for (k, v) in st.installedEnv { l.env[k] = v }
+
+        let removed = try opt.reconcileEnvironment(options: OptimizationOptions())
+        XCTAssertEqual(removed, ["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"])
+        XCTAssertNil(l.env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"])
+        XCTAssertEqual(l.env["MVK_CONFIG_LOG_LEVEL"], "1")
+        XCTAssertEqual(l.env["MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION"], "1")
+        XCTAssertTrue(try opt.reconcileEnvironment(options: OptimizationOptions()).isEmpty)
     }
 }

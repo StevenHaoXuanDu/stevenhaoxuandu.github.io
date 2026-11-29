@@ -73,6 +73,11 @@ struct ContentView: View {
             }
         }
         .alert(item: $model.alert) { info in
+            if let fix = info.crashFix {
+                return Alert(title: Text(info.title), message: Text(info.message),
+                             primaryButton: .default(Text("一键修复")) { model.applyCrashFix(fix) },
+                             secondaryButton: .cancel(Text("稍后")))
+            }
             if info.offerRestartSteam {
                 return Alert(title: Text(info.title), message: Text(info.message),
                              primaryButton: .default(Text("重启 Steam 并以 Vulkan 启动")) { model.restartSteamAndLaunch() },

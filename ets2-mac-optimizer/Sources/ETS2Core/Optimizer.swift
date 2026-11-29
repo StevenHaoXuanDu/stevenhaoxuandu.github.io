@@ -408,6 +408,24 @@ public final class Optimizer {
         try saveState(state)
     }
 
+    // MARK: 环境自愈
+
+    /// 让会话环境与当前选项一致：清除旧版本默认注入、现已认定有风险的变量（例如异步队列提交）。
+    /// 返回被移除的变量名；非空时需要重启 Steam 才能对游戏生效。
+    @discardableResult
+    public func reconcileEnvironment(options: OptimizationOptions) throws -> [String] {
+        var state = loadState()
+        guard !state.installedEnv.isEmpty else { return [] }
+        let desired = options.environment
+        let removed = state.installedEnv.keys.filter { desired[$0] == nil }.sorted()
+        guard !removed.isEmpty || desired != state.installedEnv else { return [] }
+        try injector.apply(desired, previouslyInstalled: state.installedEnv)
+        state.installedEnv = desired
+        state.options = options
+        try saveState(state)
+        return removed
+    }
+
     // MARK: 性能测试（Metal HUD）
 
     /// 开关 Metal 性能 HUD。HUD 通过会话环境变量生效，需要重启 Steam；游戏退出后应调用 setBenchmarkHUD(false)。

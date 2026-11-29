@@ -22,6 +22,9 @@
 | 能耗模式 | 读取 `pmset -g`；一键关闭低电量模式，支持的机型可一键切到高性能模式（需要管理员密码） |
 | 游戏模式 | 默认全屏（`r_fullscreen 1`），macOS 只在全屏时开启游戏模式；如果装了 Xcode，游戏期间用 `gamepolicyctl game-mode set on` 强制开启，游戏退出后恢复为 auto |
 | 调试残留清理 | 清除 launchd 会话中的 `MTL_DEBUG_LAYER`、`MTL_SHADER_VALIDATION`、`MVK_CONFIG_DEBUG`、`MVK_CONFIG_TRACE_VULKAN_CALLS`、`MVK_CONFIG_FORCE_LOW_POWER_GPU`、`VK_INSTANCE_LAYERS` 等变量，关闭 `g_texture_usage_stats` / `r_wireframe`；还原时全部恢复 |
+| 分辨率不超过屏幕物理像素 | 从显示模式的原生标记读取面板真实分辨率。`r_mode` 超过面板像素时（例如 MacBook Air 默认缩放模式的后备缓冲 2940×1912 > 面板 2560×1664，或拔掉外接 4K 显示器后遗留的 3840×2160），降到面板原生分辨率。屏幕显示不出多余像素，画面完全一样，GPU 少渲染约 24%～50% 的像素 |
+| 释放资源 | 统计每个前台应用（含其包内的辅助进程，例如浏览器渲染进程）的内存和 CPU 占用，以及内存压力和交换区用量；勾选后一键正常退出 |
+| 双显卡 Intel Mac | 通过 `pmset gpuswitch 1` 固定使用独立显卡 |
 | 渲染参数优化 | 直接修改 `config.cfg`：阴影贴图/质量、草地与植被密度上限、交通密度上限、LOD 距离、后视镜距离/分辨率、反射、渲染缩放 |
 | 帧率策略 | 垂直同步（省电、降温）或解除帧率限制 |
 | 内存与加载 | 关闭在线加载画面；增大道路分段缓冲区（实验性） |

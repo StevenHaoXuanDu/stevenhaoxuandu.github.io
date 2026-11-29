@@ -3,11 +3,12 @@ import ETS2Core
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case optimize, photos, compatibility, mods, thermal, backups, guide
+    case optimize, resources, photos, compatibility, mods, thermal, backups, guide
     var id: String { rawValue }
     var title: String {
         switch self {
         case .optimize: return "一键优化"
+        case .resources: return "释放资源"
         case .photos: return "照片修复"
         case .compatibility: return "兼容性检测"
         case .mods: return "模组冲突"
@@ -19,6 +20,7 @@ enum Page: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .optimize: return "bolt.car"
+        case .resources: return "memorychip"
         case .photos: return "camera.aperture"
         case .compatibility: return "checkmark.seal"
         case .mods: return "puzzlepiece.extension"
@@ -44,6 +46,7 @@ struct ContentView: View {
                 RunningBanner()
                 switch page ?? .optimize {
                 case .optimize: OptimizeView()
+                case .resources: ResourcesView()
                 case .photos: PhotosView()
                 case .compatibility: CompatibilityView()
                 case .mods: ModsView()

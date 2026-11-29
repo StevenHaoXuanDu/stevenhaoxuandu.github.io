@@ -447,3 +447,35 @@ final class DebugEnvTests: XCTestCase {
         XCTAssertEqual(try opt.loadConfig().value(for: "r_fullscreen"), "0")
     }
 }
+
+final class ResourceTests: XCTestCase {
+    func testResolutionCap() {
+        let op = RuleOperation.capResolution(width: 2560, height: 1664)
+        XCTAssertEqual(op.target(current: "3840x2160x32x60"), "2560x1664x32x60")
+        XCTAssertNil(op.target(current: "1920x1200x32x60"))
+        XCTAssertNil(op.target(current: "garbage"))
+        XCTAssertEqual(DisplayMode("2560x1600")?.string, "2560x1600")
+        var o = OptimizationOptions()
+        XCTAssertFalse(OptimizationProfile.equivalent.rules(options: o).contains { $0.key == "r_mode" })
+        o.displayPixels = [2560, 1664]
+        XCTAssertTrue(OptimizationProfile.equivalent.rules(options: o).contains { $0.key == "r_mode" })
+    }
+
+    func testCandidates() {
+        let gb: UInt64 = 1_073_741_824
+        let procs = [
+            ProcessSample(pid: 1, name: "Google Chrome", bundleID: "com.google.Chrome", memoryBytes: 3 * gb, cpuPercent: 5),
+            ProcessSample(pid: 2, name: "Steam", bundleID: "com.valvesoftware.steam", memoryBytes: 2 * gb, cpuPercent: 3),
+            ProcessSample(pid: 3, name: "Euro Truck Simulator 2", bundleID: "com.scssoft.eurotrucks2", memoryBytes: 4 * gb, cpuPercent: 300),
+            ProcessSample(pid: 4, name: "Notes", bundleID: "com.apple.Notes", memoryBytes: 100 * 1_048_576, cpuPercent: 0),
+            ProcessSample(pid: 5, name: "Xcode", bundleID: "com.apple.dt.Xcode", memoryBytes: 1 * gb, cpuPercent: 40),
+        ]
+        let snap = ResourceSnapshot(totalMemory: 8 * gb, pressure: .normal, swapUsedBytes: 0, processes: procs)
+        let c = ResourceAdvisor.candidates(snap)
+        XCTAssertEqual(c.map(\.name), ["Google Chrome", "Xcode"])
+        XCTAssertTrue(ResourceAdvisor.shouldWarn(snap))
+        XCTAssertEqual(ResourceAdvisor.format(bytes: 3 * gb), "3.0 GB")
+        let calm = ResourceSnapshot(totalMemory: 16 * gb, pressure: .normal, swapUsedBytes: 0, processes: [procs[3]])
+        XCTAssertFalse(ResourceAdvisor.shouldWarn(calm))
+    }
+}

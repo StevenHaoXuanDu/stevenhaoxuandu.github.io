@@ -26,12 +26,15 @@ public enum RuleOperation: Equatable {
     case atMost(Double)
     /// 下限：当前值低于该值时才提高
     case atLeast(Double)
+    /// 分辨率上限：r_mode 超过屏幕物理像素时改为屏幕原生分辨率（保留色深与刷新率）
+    case capResolution(width: Int, height: Int)
 
     public var summary: String {
         switch self {
         case let .set(v): return "= \(v)"
         case let .atMost(v): return "≤ \(formatCfgNumber(v))"
         case let .atLeast(v): return "≥ \(formatCfgNumber(v))"
+        case let .capResolution(w, h): return "≤ \(w)×\(h)"
         }
     }
 
@@ -46,6 +49,12 @@ public enum RuleOperation: Equatable {
         case let .atLeast(limit):
             guard let c = current.flatMap({ Double($0) }) else { return current == nil ? formatCfgNumber(limit) : nil }
             return c < limit ? formatCfgNumber(limit) : nil
+        case let .capResolution(w, h):
+            guard let cur = current, var mode = DisplayMode(cur) else { return nil }
+            guard mode.width > w || mode.height > h else { return nil }
+            mode.width = w
+            mode.height = h
+            return mode.string
         }
     }
 }
@@ -133,6 +142,8 @@ public struct OptimizationOptions: Codable, Equatable {
     public var forceGameMode = true
     /// 清除会话中残留的 Metal / MoltenVK 调试环境变量
     public var cleanDebugEnv = true
+    /// 游戏所在屏幕的物理像素（由界面检测后填入，不持久化）
+    public var displayPixels: [Int]?
 
     public init() {}
 
@@ -234,6 +245,12 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
                            title: "关闭线框调试渲染",
                            detail: "调试用的线框模式。",
                            impact: .unchanged))
+        if let px = options.displayPixels, px.count == 2, px[0] > 0, px[1] > 0 {
+            r.append(TweakRule("r_mode", .capResolution(width: px[0], height: px[1]), .resolution,
+                               title: "渲染分辨率 ≤ 屏幕原生 \(px[0])×\(px[1])",
+                               detail: "r_mode 超过屏幕物理像素时（常见于拔掉外接 4K 显示器之后），GPU 渲染的多余像素屏幕根本显示不出来。降到屏幕原生分辨率，看到的画面完全一样。",
+                               impact: .unchanged))
+        }
         if options.fullscreen {
             r.append(TweakRule("r_fullscreen", .set("1"), .renderer,
                                title: "全屏运行",

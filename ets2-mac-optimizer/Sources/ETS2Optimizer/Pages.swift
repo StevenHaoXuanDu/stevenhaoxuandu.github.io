@@ -81,6 +81,10 @@ struct CompatibilityView: View {
                         }
                     }
                 }
+                if let g = model.system.power?.gpuSwitch {
+                    row("显卡切换（双显卡 Mac）", g == 1 ? "始终独立显卡" : g == 0 ? "始终集成显卡" : "自动切换", ok: g == 1)
+                    Button(g == 1 ? "恢复自动切换" : "始终使用独立显卡") { model.setDiscreteGPU(g != 1) }
+                }
                 row("强制游戏模式工具", model.gameModeTool ?? "未安装 Xcode（全屏时仍会自动开启游戏模式）", ok: model.gameModeTool != nil)
                 if model.gameModeForced { Text("游戏模式已强制开启，游戏退出后会恢复为自动。").font(.caption).foregroundStyle(.green) }
             }
@@ -458,6 +462,79 @@ struct PhotoThumb: View {
             let cg = await Task.detached(priority: .utility) { PhotoFixer.opaqueThumbnail(u) }.value
             image = cg.map { NSImage(cgImage: $0, size: .zero) }
         }
+    }
+}
+#endif
+
+#if os(macOS)
+// MARK: - 释放资源
+
+struct ResourcesView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var selected: Set<Int32> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let snap = model.resources {
+                let candidates = ResourceAdvisor.candidates(snap)
+                Form {
+                    Section("系统资源") {
+                        LabeledContent("物理内存", value: ResourceAdvisor.format(bytes: snap.totalMemory))
+                        LabeledContent("内存压力", value: snap.pressure.label)
+                        LabeledContent("交换区已用", value: ResourceAdvisor.format(bytes: snap.swapUsedBytes))
+                        if let px = model.displayPixels {
+                            LabeledContent("屏幕物理像素", value: "\(px[0])×\(px[1])")
+                        }
+                        Text("ETS2 在城市和高速路口会持续加载贴图与模型。内存不够时，系统会压缩内存或换页到 SSD，表现为周期性卡顿。游戏前退出占用大的应用，是不改画质就能见效的办法。")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Section("建议退出（\(candidates.count) 个，可释放约 \(ResourceAdvisor.format(bytes: ResourceAdvisor.reclaimable(candidates)))）") {
+                        if candidates.isEmpty {
+                            Text("没有明显占用资源的后台应用。").foregroundStyle(.secondary)
+                        }
+                        ForEach(candidates) { p in
+                            Toggle(isOn: Binding(get: { selected.contains(p.pid) },
+                                                 set: { if $0 { selected.insert(p.pid) } else { selected.remove(p.pid) } })) {
+                                HStack {
+                                    Text(p.name)
+                                    Spacer()
+                                    Text("\(ResourceAdvisor.format(bytes: p.memoryBytes)) · CPU \(Int(p.cpuPercent))%")
+                                        .monospacedDigit().foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        HStack {
+                            Button("全选") { selected = Set(candidates.map(\.pid)) }.disabled(candidates.isEmpty)
+                            Button("重新检测") { model.refreshResources() }
+                            Spacer()
+                            Button("退出所选 \(selected.count) 个应用") {
+                                model.quitApps(selected)
+                                selected = []
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(selected.isEmpty)
+                        }
+                        Text("会正常请求应用退出，有未保存的文档时应用会先询问你。Steam、游戏本身和系统组件不在列表中。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("全部前台应用") {
+                        ForEach(snap.processes.prefix(25)) { p in
+                            HStack {
+                                Text(p.name)
+                                Spacer()
+                                Text("\(ResourceAdvisor.format(bytes: p.memoryBytes)) · CPU \(Int(p.cpuPercent))%")
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .onAppear { selected = Set(candidates.map(\.pid)) }
+            } else {
+                ProgressView("正在统计应用资源占用…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { if model.resources == nil && !model.resourcesLoading { model.refreshResources() } }
     }
 }
 #endif

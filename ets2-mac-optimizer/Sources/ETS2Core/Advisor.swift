@@ -18,6 +18,9 @@ public struct SystemConditions: Equatable {
     public var rosetta: RosettaDiagnosis = .unknown
     public var power: PowerSettings?
     public var gameModeToolAvailable = false
+    public var resources: ResourceSnapshot?
+    /// 屏幕物理像素与当前 r_mode
+    public var displayPixels: [Int]?
     public init(lowPowerMode: Bool = false, onBattery: Bool = false) {
         self.lowPowerMode = lowPowerMode
         self.onBattery = onBattery
@@ -65,6 +68,21 @@ public enum Advisor {
         } else if system.power?.powerMode == 0 && !system.onBattery {
             s.append(.init(level: .tip, title: "这台 Mac 支持“高性能”能耗模式",
                            detail: "接通电源时开启高性能模式，可以让 CPU/GPU 长时间保持更高频率，风扇会更积极。可在“兼容性检测”页一键开启。"))
+        }
+        if let snap = system.resources, ResourceAdvisor.shouldWarn(snap) {
+            let c = ResourceAdvisor.candidates(snap)
+            s.append(.init(level: .important, title: "后台应用占用 \(ResourceAdvisor.format(bytes: ResourceAdvisor.reclaimable(c)))",
+                           detail: "内存压力：\(snap.pressure.label)，交换区已用 \(ResourceAdvisor.format(bytes: snap.swapUsedBytes))。游戏前退出这些应用可以减少贴图加载卡顿：\(c.prefix(5).map(\.name).joined(separator: "、"))。在“释放资源”页可一键退出。"))
+        }
+        if let px = system.displayPixels, let mode = config?.value(for: "r_mode").flatMap(DisplayMode.init),
+           mode.width > px[0] || mode.height > px[1] {
+            let waste = 1 - Double(px[0] * px[1]) / Double(mode.width * mode.height)
+            s.append(.init(level: .important, title: "渲染分辨率 \(mode.width)×\(mode.height) 超过屏幕物理像素 \(px[0])×\(px[1])",
+                           detail: "约 \(Int(waste * 100))% 的像素渲染后又被缩小丢掉，屏幕上看不到区别。一键优化会降到屏幕原生分辨率。"))
+        }
+        if system.power?.gpuSwitch == 0 || system.power?.gpuSwitch == 2 {
+            s.append(.init(level: .tip, title: "双显卡 Mac 未固定使用独立显卡",
+                           detail: "可在“兼容性检测”页改为始终使用独立显卡（gpuswitch 1）。"))
         }
         if system.onBattery {
             s.append(.init(level: .tip, title: "正在使用电池供电",

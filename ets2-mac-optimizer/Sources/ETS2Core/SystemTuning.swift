@@ -70,6 +70,8 @@ public struct PowerSettings: Equatable {
     public var lowPowerMode: Bool?
     /// 能耗模式：0 自动、1 低能耗、2 高性能（仅部分机型有 powermode 项）
     public var powerMode: Int?
+    /// 双显卡 Intel Mac：0 集显、1 独显、2 自动切换（仅双显卡机型有 gpuswitch 项）
+    public var gpuSwitch: Int?
 
     public init(lowPowerMode: Bool? = nil, powerMode: Int? = nil) {
         self.lowPowerMode = lowPowerMode
@@ -86,6 +88,7 @@ public struct PowerSettings: Equatable {
             switch parts[0] {
             case "lowpowermode": s.lowPowerMode = v == 1
             case "powermode": s.powerMode = v
+            case "gpuswitch": s.gpuSwitch = v
             default: break
             }
         }

@@ -29,6 +29,11 @@ final class AppModel: ObservableObject {
     @Published var hotKeyActive = false
     @Published var lastCapture: URL?
     @Published var blackPhotosThisSession = 0
+    // 后台资源
+    @Published var resources: ResourceSnapshot?
+    @Published var resourcesLoading = false
+    @Published var displayPixels: [Int]?
+
     // 底层运行环境
     @Published var steamArch: BinaryArch = .unknown
     @Published var runningArch: RuntimeArch?
@@ -114,6 +119,31 @@ final class AppModel: ObservableObject {
         configureHotKey()
         refresh()
         loadPhotos()
+        refreshResources()
+    }
+
+    // MARK: 后台资源
+
+    func refreshResources() {
+        resourcesLoading = true
+        Task { @MainActor in
+            let snap = await ResourceMonitor.snapshot()
+            self.resources = snap
+            self.resourcesLoading = false
+            self.updateSystemConditions()
+            self.rebuildSuggestions()
+        }
+    }
+
+    /// 礼貌地退出所选应用（应用会照常询问是否保存未保存的文档）。
+    func quitApps(_ pids: Set<Int32>) {
+        for pid in pids {
+            NSRunningApplication(processIdentifier: pid)?.terminate()
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            self.refreshResources()
+        }
     }
 
     // MARK: 照片修复
@@ -230,6 +260,7 @@ final class AppModel: ObservableObject {
         thermal.gameAppURL = appURL
         thermal.refreshRunningState()
 
+        displayPixels = ResourceMonitor.nativePanelPixels()
         gameInfo = GameInspector.inspect(paths: paths, appURL: appURL)
         steamArch = Self.steamAppURL().map(GameInspector.bundleArch) ?? .unknown
         gameModeTool = GameModeTool.find(developerDir: Self.runTool("/usr/bin/xcode-select", ["-p"]))
@@ -260,8 +291,15 @@ final class AppModel: ObservableObject {
         rebuildSuggestions()
     }
 
+    /// 带上本机屏幕信息的选项（屏幕物理像素不持久化，每次重新检测）
+    var effectiveOptions: OptimizationOptions {
+        var o = options
+        o.displayPixels = displayPixels
+        return o
+    }
+
     func rebuildPlan() {
-        plan = config == nil ? nil : try? optimizer.plan(profile: profile, options: options)
+        plan = config == nil ? nil : try? optimizer.plan(profile: profile, options: effectiveOptions)
     }
 
     func rebuildSuggestions() {
@@ -280,6 +318,8 @@ final class AppModel: ObservableObject {
         } else if !isGameRunning {
             runningArch = nil
         }
+        s.resources = resources
+        s.displayPixels = displayPixels
         s.rosetta = RosettaDiagnosis.diagnose(gameBinary: gameInfo.arch, running: runningArch,
                                               steamBinary: steamArch, isAppleSilicon: isAppleSilicon)
         if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -416,7 +456,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let self else { return }
             self.thermal.refreshRunningState()
-            var opts = self.options
+            var opts = self.effectiveOptions
             opts.framePolicy = .vsync
             guard !self.isGameRunning,
                   let plan = try? self.optimizer.plan(profile: .thermal, options: opts),
@@ -502,7 +542,7 @@ final class AppModel: ObservableObject {
                 return
             }
             // Steam 已退出：补写之前因 Steam 运行而跳过的启动选项与 Overlay
-            if let plan = try? self.optimizer.plan(profile: self.profile, options: self.options),
+            if let plan = try? self.optimizer.plan(profile: self.profile, options: self.effectiveOptions),
                self.optimizer.loadState().appliedProfile != nil,
                plan.launchOptions.contains(where: \.willChange) {
                 _ = try? self.optimizer.apply(plan, gameRunning: false, steamRunning: false)
@@ -544,6 +584,10 @@ extension AppModel {
             alert = .init(title: "已设置", message: success)
         }
         updateSystemConditions()
+    }
+
+    func setDiscreteGPU(_ on: Bool) {
+        runPmset("gpuswitch \(on ? 1 : 2)", success: on ? "已设置为始终使用独立显卡。" : "已恢复自动切换显卡。")
     }
 
     func disableLowPowerMode() {

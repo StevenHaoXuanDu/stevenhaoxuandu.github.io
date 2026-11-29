@@ -142,6 +142,8 @@ public struct OptimizationOptions: Codable, Equatable {
     public var forceGameMode = true
     /// 清除会话中残留的 Metal / MoltenVK 调试环境变量
     public var cleanDebugEnv = true
+    /// 启动游戏前自动退出占用大量内存/CPU 的后台应用（默认关闭）
+    public var autoQuitHeavyApps = false
     /// 游戏所在屏幕的物理像素（由界面检测后填入，不持久化）
     public var displayPixels: [Int]?
 
@@ -149,7 +151,7 @@ public struct OptimizationOptions: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case framePolicy, moltenVK, moltenVKExperimental, disableSteamOverlay, skipIntro, qualityBoost, autoLaunch
-        case fullscreen, forceGameMode, cleanDebugEnv
+        case fullscreen, forceGameMode, cleanDebugEnv, autoQuitHeavyApps
     }
 
     /// 宽松解码：新增字段缺失时使用默认值。
@@ -166,6 +168,7 @@ public struct OptimizationOptions: Codable, Equatable {
         fullscreen = (try? c.decodeIfPresent(Bool.self, forKey: .fullscreen)) ?? d.fullscreen
         forceGameMode = (try? c.decodeIfPresent(Bool.self, forKey: .forceGameMode)) ?? d.forceGameMode
         cleanDebugEnv = (try? c.decodeIfPresent(Bool.self, forKey: .cleanDebugEnv)) ?? d.cleanDebugEnv
+        autoQuitHeavyApps = (try? c.decodeIfPresent(Bool.self, forKey: .autoQuitHeavyApps)) ?? d.autoQuitHeavyApps
     }
 
     public var environment: [String: String] {

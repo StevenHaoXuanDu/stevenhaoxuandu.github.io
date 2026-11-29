@@ -575,3 +575,47 @@ final class MoltenVKUpgradeTests: XCTestCase {
         XCTAssertFalse(d.noisy)
     }
 }
+
+final class ReleaseAndModToggleTests: XCTestCase {
+    func testReleaseParsing() throws {
+        let json = """
+        {"tag_name":"v1.4.2","assets":[
+          {"name":"MoltenVK-ios.tar","browser_download_url":"https://x/ios.tar","size":1},
+          {"name":"MoltenVK-macos.tar","browser_download_url":"https://x/macos.tar","size":2},
+          {"name":"MoltenVK-all.tar","browser_download_url":"https://x/all.tar","size":3}]}
+        """
+        let info = try XCTUnwrap(MoltenVKRelease.parse(Data(json.utf8)))
+        XCTAssertEqual(MoltenVKRelease.version(fromTag: info.tag), "1.4.2")
+        XCTAssertEqual(MoltenVKRelease.pickAsset(info.assets)?.name, "MoltenVK-macos.tar")
+        XCTAssertEqual(MoltenVKRelease.pickAsset(Array(info.assets.suffix(1)))?.name, "MoltenVK-all.tar")
+        XCTAssertNil(MoltenVKRelease.pickAsset(Array(info.assets.prefix(1))))
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mvk-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let ios = dir.appendingPathComponent("MoltenVK/dynamic/dylib/iOS")
+        let mac = dir.appendingPathComponent("MoltenVK/dynamic/dylib/macOS")
+        try FileManager.default.createDirectory(at: ios, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: mac, withIntermediateDirectories: true)
+        try Data([1]).write(to: ios.appendingPathComponent("libMoltenVK.dylib"))
+        try Data([1]).write(to: mac.appendingPathComponent("libMoltenVK.dylib"))
+        XCTAssertEqual(MoltenVKRelease.findMacDylib(in: dir)?.deletingLastPathComponent().lastPathComponent, "macOS")
+    }
+
+    func testModToggle() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("modt-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let paths = GamePaths(home: home)
+        try FileManager.default.createDirectory(at: paths.localModFolder, withIntermediateDirectories: true)
+        try Data([1]).write(to: paths.localModFolder.appendingPathComponent("bad_truck.scs"))
+        try Data([1]).write(to: paths.localModFolder.appendingPathComponent("good.scs"))
+        let t = ModToggler(paths: paths)
+        let m = t.localMatches(for: ["Bad_Truck.scs", "创意工坊 #123"])
+        XCTAssertEqual(m.map(\.lastPathComponent), ["bad_truck.scs"])
+        try t.disable(m)
+        XCTAssertEqual(t.disabled().map(\.lastPathComponent), ["bad_truck.scs"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.localModFolder.appendingPathComponent("bad_truck.scs").path))
+        try t.restoreAll()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths.localModFolder.appendingPathComponent("bad_truck.scs").path))
+        XCTAssertTrue(t.disabled().isEmpty)
+    }
+}

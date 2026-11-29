@@ -210,6 +210,11 @@ final class AppModel: ObservableObject {
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let cand = panel.url else { return }
 
+        installMoltenVK(candidate: cand, target: target, sign: sign, askConfirm: true)
+    }
+
+    /// 校验并替换。askConfirm=false 用于自动升级（用户已在发起前确认）。
+    func installMoltenVK(candidate cand: URL, target: URL, sign: CodeSignInfo, askConfirm: Bool) {
         let candVersion = MachO.dylibVersion(at: cand)
         let issues = MoltenVKUpgrade.validate(candidate: cand, candidateArch: GameInspector.machOArch(at: cand),
                                               candidateVersion: candVersion,
@@ -219,16 +224,22 @@ final class AppModel: ObservableObject {
             alert = .init(title: "不能替换", message: blocking.message)
             return
         }
-        let confirm = NSAlert()
-        confirm.messageText = "把游戏的 MoltenVK 从 \(bundledMVKVersion ?? "未知") 换成 \(candVersion ?? "未知")？"
-        confirm.informativeText = (issues.map(\.message) + [
-            "原版会先备份，在本页或“还原”中可以一键换回。",
-            "游戏更新或在 Steam 中“验证游戏文件完整性”都会把它换回原版。本工具会检测到，届时重新替换即可。",
-            "替换后如果出现黑屏、闪退或画面错误，请立即还原。",
-        ]).joined(separator: "\n\n")
-        confirm.addButton(withTitle: "替换")
-        confirm.addButton(withTitle: "取消")
-        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        if issues.contains(where: { if case .notNewer = $0 { return true } else { return false } }) && !askConfirm {
+            alert = .init(title: "已是最新", message: "游戏当前使用的 MoltenVK 不比官方最新版旧，无需升级。")
+            return
+        }
+        if askConfirm {
+            let confirm = NSAlert()
+            confirm.messageText = "把游戏的 MoltenVK 从 \(bundledMVKVersion ?? "未知") 换成 \(candVersion ?? "未知")？"
+            confirm.informativeText = (issues.map(\.message) + [
+                "原版会先备份，在本页或“还原”中可以一键换回。",
+                "游戏更新或在 Steam 中“验证游戏文件完整性”都会把它换回原版。本工具会检测到，届时重新替换即可。",
+                "替换后如果出现黑屏、闪退或画面错误，请立即还原。",
+            ]).joined(separator: "\n\n")
+            confirm.addButton(withTitle: "替换")
+            confirm.addButton(withTitle: "取消")
+            guard confirm.runModal() == .alertFirstButtonReturn else { return }
+        }
         do {
             try swapper.install(candidate: cand, over: target, originalVersion: bundledMVKVersion, newVersion: candVersion)
             alert = .init(title: "已升级 MoltenVK", message: "游戏现在使用 MoltenVK \(candVersion ?? "")。启动游戏后，请在“运行中验证”和画面中确认一切正常。")
@@ -236,6 +247,74 @@ final class AppModel: ObservableObject {
             alert = .init(title: "替换失败", message: error.localizedDescription)
         }
         refresh()
+    }
+
+    /// 一键自动升级：从 GitHub 获取 KhronosGroup/MoltenVK 最新正式版 → 下载 macOS 包 → 解压 → 校验 → 替换。
+    func autoUpgradeMoltenVK() {
+        guard !isGameRunning else {
+            alert = .init(title: "请先退出游戏", message: OptimizerError.gameRunning.localizedDescription)
+            return
+        }
+        guard let target = moltenVKBinary, let sign = codeSign else {
+            alert = .init(title: "无法升级", message: "没有在游戏包内找到 MoltenVK，这个游戏版本可能没有 Vulkan 渲染器。")
+            return
+        }
+        guard sign.allowsReplacingLibraries else {
+            alert = .init(title: "不能替换", message: MoltenVKUpgradeIssue.libraryValidation.message)
+            return
+        }
+        let confirm = NSAlert()
+        confirm.messageText = "自动下载并安装最新版 MoltenVK？"
+        confirm.informativeText = "将从 github.com/KhronosGroup/MoltenVK 下载官方最新正式版，校验架构、版本和签名限制后替换游戏自带的 \(bundledMVKVersion ?? "")。原版会先备份，可以一键换回。游戏更新后会恢复为原版。"
+        confirm.addButton(withTitle: "下载并安装")
+        confirm.addButton(withTitle: "取消")
+        guard confirm.runModal() == .alertFirstButtonReturn else { return }
+
+        busy = true
+        busyMessage = "正在获取 MoltenVK 最新版本…"
+        Task { @MainActor in
+            defer { self.busy = false; self.busyMessage = "" }
+            do {
+                var req = URLRequest(url: MoltenVKRelease.latestAPI)
+                req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                req.setValue("ETS2MacOptimizer", forHTTPHeaderField: "User-Agent")
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200, let info = MoltenVKRelease.parse(data),
+                      let asset = MoltenVKRelease.pickAsset(info.assets) else {
+                    throw NSError(domain: "ETS2", code: 10, userInfo: [NSLocalizedDescriptionKey: "无法从 GitHub 获取发布信息，请稍后再试，或手动下载后用“选择新版并替换”。"])
+                }
+                let latest = MoltenVKRelease.version(fromTag: info.tag)
+                if let cur = self.mvkSwap?.installedVersion ?? self.bundledMVKVersion, MachO.compare(latest, cur) != .orderedDescending {
+                    self.alert = .init(title: "已是最新", message: "游戏当前的 MoltenVK \(cur) 不比官方最新版 \(latest) 旧，无需升级。")
+                    return
+                }
+                self.busyMessage = "正在下载 \(asset.name)（\(ResourceAdvisor.format(bytes: UInt64(asset.size)))）…"
+                let (file, dresp) = try await URLSession.shared.download(from: asset.url)
+                guard (dresp as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw NSError(domain: "ETS2", code: 11, userInfo: [NSLocalizedDescriptionKey: "下载失败。"])
+                }
+                self.busyMessage = "正在解压…"
+                let work = FileManager.default.temporaryDirectory.appendingPathComponent("moltenvk-\(UUID().uuidString)")
+                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: work) }
+                let archive = work.appendingPathComponent(asset.name)
+                try FileManager.default.moveItem(at: file, to: archive)
+                let (code, out) = await Task.detached { AppModel.runAll("/usr/bin/tar", ["-xf", archive.path, "-C", work.path]) }.value
+                guard code == 0, let dylib = MoltenVKRelease.findMacDylib(in: work) else {
+                    throw NSError(domain: "ETS2", code: 12, userInfo: [NSLocalizedDescriptionKey: "解压失败或包内没有找到 macOS 版 libMoltenVK.dylib。\n\(out.prefix(300))"])
+                }
+                // 移到稳定位置后再替换（work 目录会在结束时删除）
+                let keep = self.paths.toolData.appendingPathComponent("moltenvk-download", isDirectory: true)
+                try? FileManager.default.removeItem(at: keep)
+                try FileManager.default.createDirectory(at: keep, withIntermediateDirectories: true)
+                let staged = keep.appendingPathComponent("libMoltenVK.dylib")
+                try FileManager.default.copyItem(at: dylib, to: staged)
+                self.busy = false
+                self.installMoltenVK(candidate: staged, target: target, sign: sign, askConfirm: false)
+            } catch {
+                self.alert = .init(title: "自动升级失败", message: error.localizedDescription)
+            }
+        }
     }
 
     func restoreMoltenVK() {
@@ -250,6 +329,50 @@ final class AppModel: ObservableObject {
             alert = .init(title: "还原失败", message: error.localizedDescription)
         }
         refresh()
+    }
+
+    // MARK: 刷屏模组
+
+    var modToggler: ModToggler { ModToggler(paths: paths) }
+
+    /// 停用日志里报错最多、位于本地 mod/ 目录中的模组。
+    func disableNoisyMods() {
+        guard !isGameRunning else {
+            alert = .init(title: "请先退出游戏", message: OptimizerError.gameRunning.localizedDescription)
+            return
+        }
+        let names = logDiagnosis?.mods.map(\.message) ?? []
+        let files = modToggler.localMatches(for: names)
+        guard !files.isEmpty else {
+            alert = .init(title: "没有可停用的本地模组", message: "日志中报错的模组不在本地 mod 文件夹中（可能来自创意工坊）。创意工坊模组请在游戏的模组管理器中停用。")
+            return
+        }
+        do {
+            try modToggler.disable(files)
+            alert = .init(title: "已停用 \(files.count) 个模组", message: files.map(\.lastPathComponent).joined(separator: "\n") + "\n\n文件移到了 mod_disabled_by_optimizer 文件夹，随时可以恢复。")
+        } catch {
+            alert = .init(title: "停用失败", message: error.localizedDescription)
+        }
+        refresh()
+    }
+
+    func restoreDisabledMods() {
+        do {
+            try modToggler.restoreAll()
+            alert = .init(title: "已恢复模组", message: "已把停用的模组移回 mod 文件夹。")
+        } catch {
+            alert = .init(title: "恢复失败", message: error.localizedDescription)
+        }
+        refresh()
+    }
+
+    /// 启动前自动退出占用大的后台应用（选项默认关闭）。
+    func autoQuitHeavyAppsIfEnabled() async {
+        guard options.autoQuitHeavyApps else { return }
+        let snap = await ResourceMonitor.snapshot(interval: 0.5)
+        let pids = ResourceAdvisor.candidates(snap).map(\.pid)
+        for pid in pids { NSRunningApplication(processIdentifier: pid)?.terminate() }
+        if !pids.isEmpty { try? await Task.sleep(nanoseconds: 1_500_000_000) }
     }
 
     func openMoltenVKReleases() {
@@ -697,6 +820,7 @@ final class AppModel: ObservableObject {
                 _ = try? self.optimizer.apply(plan, gameRunning: false, steamRunning: false)
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            await self.autoQuitHeavyAppsIfEnabled()
             self.forceGameModeIfEnabled()
             self.launchWithVulkan()
             self.busy = false

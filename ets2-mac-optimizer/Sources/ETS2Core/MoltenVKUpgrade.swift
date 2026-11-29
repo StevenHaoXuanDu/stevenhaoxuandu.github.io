@@ -306,3 +306,58 @@ public struct MoltenVKSwapper {
         try fm.removeItem(at: root)
     }
 }
+
+/// 官方发布（github.com/KhronosGroup/MoltenVK/releases）中挑选 macOS 资源包并定位 dylib。
+public enum MoltenVKRelease {
+    public static let latestAPI = URL(string: "https://api.github.com/repos/KhronosGroup/MoltenVK/releases/latest")!
+
+    public struct Asset: Equatable {
+        public var name: String
+        public var url: URL
+        public var size: Int
+        public init(name: String, url: URL, size: Int) { self.name = name; self.url = url; self.size = size }
+    }
+
+    public struct Info: Equatable {
+        public var tag: String
+        public var assets: [Asset]
+    }
+
+    /// 解析 GitHub releases/latest 的 JSON。
+    public static func parse(_ data: Data) -> Info? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = obj["tag_name"] as? String else { return nil }
+        let assets = (obj["assets"] as? [[String: Any]] ?? []).compactMap { a -> Asset? in
+            guard let n = a["name"] as? String, let u = (a["browser_download_url"] as? String).flatMap(URL.init(string:)) else { return nil }
+            return Asset(name: n, url: u, size: a["size"] as? Int ?? 0)
+        }
+        return Info(tag: tag, assets: assets)
+    }
+
+    static let archiveExts = [".tar", ".tar.gz", ".tgz", ".tar.xz", ".zip"]
+
+    /// 优先 macOS 专用包，其次全平台包。
+    public static func pickAsset(_ assets: [Asset]) -> Asset? {
+        let archives = assets.filter { a in archiveExts.contains { a.name.lowercased().hasSuffix($0) } }
+        return archives.first { $0.name.lowercased().contains("macos") }
+            ?? archives.first { $0.name.lowercased().contains("all") }
+            ?? archives.first { !$0.name.lowercased().contains("ios") && !$0.name.lowercased().contains("tvos") && !$0.name.lowercased().contains("visionos") }
+    }
+
+    /// 在解压目录中找 macOS 版 libMoltenVK.dylib（优先 dynamic/dylib/macOS/）。
+    public static func findMacDylib(in dir: URL) -> URL? {
+        guard let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { return nil }
+        var fallback: URL?
+        for case let u as URL in e where u.lastPathComponent == "libMoltenVK.dylib" {
+            let p = u.path
+            if p.contains("/dynamic/dylib/macOS/") { return u }
+            if p.lowercased().contains("macos") && fallback == nil { fallback = u }
+        }
+        return fallback
+    }
+
+    /// "v1.4.2" → "1.4.2"
+    public static func version(fromTag tag: String) -> String {
+        tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+    }
+}

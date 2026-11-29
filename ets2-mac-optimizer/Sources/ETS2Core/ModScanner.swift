@@ -253,3 +253,47 @@ public enum ModScanner {
         return readable ? Array(Set(names)).sorted() : nil
     }
 }
+
+/// 停用 / 恢复本地模组：把文件移出 mod/ 目录（游戏只加载 mod/ 中的模组）。
+/// 创意工坊模组由 Steam 管理，只能在游戏的模组管理器中停用。
+public struct ModToggler {
+    public let modFolder: URL
+    public let disabledFolder: URL
+    private var fm: FileManager { .default }
+
+    public init(paths: GamePaths) {
+        modFolder = paths.localModFolder
+        disabledFolder = paths.userData.appendingPathComponent("mod_disabled_by_optimizer", isDirectory: true)
+    }
+
+    /// 日志里点名的模组 → mod/ 下对应的文件
+    public func localMatches(for names: [String]) -> [URL] {
+        guard let items = try? fm.contentsOfDirectory(at: modFolder, includingPropertiesForKeys: nil) else { return [] }
+        let wanted = Set(names.map { $0.lowercased() })
+        return items.filter { wanted.contains($0.lastPathComponent.lowercased()) }
+    }
+
+    public func disable(_ files: [URL]) throws {
+        try fm.createDirectory(at: disabledFolder, withIntermediateDirectories: true)
+        for f in files {
+            let dst = disabledFolder.appendingPathComponent(f.lastPathComponent)
+            try? fm.removeItem(at: dst)
+            try fm.moveItem(at: f, to: dst)
+        }
+    }
+
+    public func disabled() -> [URL] {
+        ((try? fm.contentsOfDirectory(at: disabledFolder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { !$0.lastPathComponent.hasPrefix(".") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    public func restoreAll() throws {
+        for f in disabled() {
+            let dst = modFolder.appendingPathComponent(f.lastPathComponent)
+            if fm.fileExists(atPath: dst.path) { continue }
+            try fm.moveItem(at: f, to: dst)
+        }
+        if disabled().isEmpty { try? fm.removeItem(at: disabledFolder) }
+    }
+}

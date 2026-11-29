@@ -565,8 +565,11 @@ struct EngineView: View {
                 """)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("打开 MoltenVK 官方发布页") { model.openMoltenVKReleases() }
-                    Button("选择新版并替换…") { model.chooseMoltenVKUpgrade() }
+                    Button("一键升级到官方最新版") { model.autoUpgradeMoltenVK() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.moltenVKBinary == nil || model.isGameRunning || model.busy || model.codeSign?.allowsReplacingLibraries == false)
+                    Button("打开官方发布页") { model.openMoltenVKReleases() }
+                    Button("手动选择…") { model.chooseMoltenVKUpgrade() }
                         .disabled(model.moltenVKBinary == nil || model.isGameRunning || model.codeSign?.allowsReplacingLibraries == false)
                     if model.mvkSwap != nil {
                         Button("换回原版") { model.restoreMoltenVK() }.disabled(model.isGameRunning)
@@ -597,6 +600,13 @@ struct EngineView: View {
                     }
                     Text(d.noisy ? "日志刷屏严重：请停用上面列出的模组，或更新到兼容当前游戏版本的版本。" : "日志正常，没有明显刷屏。")
                         .font(.caption).foregroundStyle(d.noisy ? .orange : .green)
+                    HStack {
+                        Button("停用报错的本地模组") { model.disableNoisyMods() }
+                            .disabled(d.mods.isEmpty || model.isGameRunning)
+                        if !model.modToggler.disabled().isEmpty {
+                            Button("恢复已停用的 \(model.modToggler.disabled().count) 个模组") { model.restoreDisabledMods() }
+                        }
+                    }
                 } else {
                     Text("没有找到日志，请先运行一次游戏。").foregroundStyle(.secondary)
                 }

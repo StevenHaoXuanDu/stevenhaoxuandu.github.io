@@ -215,6 +215,7 @@ struct OptimizeView: View {
                                isOn: $model.options.forceGameMode)
                             .disabled(model.gameModeTool == nil)
                         Toggle("清除会话中残留的 Metal / MoltenVK 调试变量（还原时恢复）", isOn: $model.options.cleanDebugEnv)
+                        Toggle("启动游戏前自动退出占用大量内存/CPU 的后台应用（应用会照常询问保存）", isOn: $model.options.autoQuitHeavyApps)
                     }
                 }
             }

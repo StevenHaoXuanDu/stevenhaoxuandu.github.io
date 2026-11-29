@@ -450,15 +450,25 @@ final class DebugEnvTests: XCTestCase {
 
 final class ResourceTests: XCTestCase {
     func testResolutionCap() {
-        let op = RuleOperation.capResolution(width: 2560, height: 1664)
+        let op = RuleOperation.fitDisplay(width: 2560, height: 1664, refresh: nil)
         XCTAssertEqual(op.target(current: "3840x2160x32x60"), "2560x1664x32x60")
         XCTAssertNil(op.target(current: "1920x1200x32x60"))
         XCTAssertNil(op.target(current: "garbage"))
+        let pro = RuleOperation.fitDisplay(width: 3024, height: 1964, refresh: 120)
+        XCTAssertEqual(pro.target(current: "3024x1964x32x60"), "3024x1964x32x120")
+        XCTAssertEqual(pro.target(current: "3456x2234x32x60"), "3024x1964x32x120")
+        XCTAssertNil(pro.target(current: "3024x1964x32x120"))
+        XCTAssertNil(RuleOperation.fitDisplay(width: nil, height: nil, refresh: 120).target(current: "1920x1080"))
         XCTAssertEqual(DisplayMode("2560x1600")?.string, "2560x1600")
         var o = OptimizationOptions()
         XCTAssertFalse(OptimizationProfile.equivalent.rules(options: o).contains { $0.key == "r_mode" })
         o.displayPixels = [2560, 1664]
         XCTAssertTrue(OptimizationProfile.equivalent.rules(options: o).contains { $0.key == "r_mode" })
+        var o2 = OptimizationOptions()
+        o2.displayMaxRefresh = 60
+        XCTAssertFalse(OptimizationProfile.equivalent.rules(options: o2).contains { $0.key == "r_mode" })
+        o2.displayMaxRefresh = 120
+        XCTAssertEqual(OptimizationProfile.equivalent.rules(options: o2).filter { $0.key == "r_mode" }.count, 1)
     }
 
     func testCandidates() {

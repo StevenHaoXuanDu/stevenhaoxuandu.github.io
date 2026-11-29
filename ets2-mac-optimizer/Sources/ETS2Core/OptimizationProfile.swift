@@ -26,15 +26,16 @@ public enum RuleOperation: Equatable {
     case atMost(Double)
     /// 下限：当前值低于该值时才提高
     case atLeast(Double)
-    /// 分辨率上限：r_mode 超过屏幕物理像素时改为屏幕原生分辨率（保留色深与刷新率）
-    case capResolution(width: Int, height: Int)
+    /// 适配屏幕：r_mode 超过屏幕物理像素时改为原生分辨率；刷新率低于屏幕最高刷新率时提高到最高刷新率
+    case fitDisplay(width: Int?, height: Int?, refresh: Int?)
 
     public var summary: String {
         switch self {
         case let .set(v): return "= \(v)"
         case let .atMost(v): return "≤ \(formatCfgNumber(v))"
         case let .atLeast(v): return "≥ \(formatCfgNumber(v))"
-        case let .capResolution(w, h): return "≤ \(w)×\(h)"
+        case let .fitDisplay(w, h, r):
+            return [w.flatMap { w in h.map { "≤ \(w)×\($0)" } }, r.map { "\($0) Hz" }].compactMap { $0 }.joined(separator: " · ")
         }
     }
 
@@ -49,12 +50,20 @@ public enum RuleOperation: Equatable {
         case let .atLeast(limit):
             guard let c = current.flatMap({ Double($0) }) else { return current == nil ? formatCfgNumber(limit) : nil }
             return c < limit ? formatCfgNumber(limit) : nil
-        case let .capResolution(w, h):
+        case let .fitDisplay(w, h, refresh):
             guard let cur = current, var mode = DisplayMode(cur) else { return nil }
-            guard mode.width > w || mode.height > h else { return nil }
-            mode.width = w
-            mode.height = h
-            return mode.string
+            var changed = false
+            if let w, let h, mode.width > w || mode.height > h {
+                mode.width = w
+                mode.height = h
+                changed = true
+            }
+            // 格式：宽x高x色深x刷新率
+            if let refresh, mode.rest.count >= 2, let cr = Int(mode.rest[1]), cr < refresh {
+                mode.rest[1] = String(refresh)
+                changed = true
+            }
+            return changed ? mode.string : nil
         }
     }
 }
@@ -146,6 +155,8 @@ public struct OptimizationOptions: Codable, Equatable {
     public var autoQuitHeavyApps = false
     /// 游戏所在屏幕的物理像素（由界面检测后填入，不持久化）
     public var displayPixels: [Int]?
+    /// 屏幕最高刷新率（ProMotion 为 120，由界面检测后填入，不持久化）
+    public var displayMaxRefresh: Int?
 
     public init() {}
 
@@ -248,10 +259,15 @@ public enum OptimizationProfile: String, CaseIterable, Codable, Identifiable {
                            title: "关闭线框调试渲染",
                            detail: "调试用的线框模式。",
                            impact: .unchanged))
-        if let px = options.displayPixels, px.count == 2, px[0] > 0, px[1] > 0 {
-            r.append(TweakRule("r_mode", .capResolution(width: px[0], height: px[1]), .resolution,
-                               title: "渲染分辨率 ≤ 屏幕原生 \(px[0])×\(px[1])",
-                               detail: "r_mode 超过屏幕物理像素时（常见于拔掉外接 4K 显示器之后），GPU 渲染的多余像素屏幕根本显示不出来。降到屏幕原生分辨率，看到的画面完全一样。",
+        let px = options.displayPixels.flatMap { $0.count == 2 && $0[0] > 0 && $0[1] > 0 ? $0 : nil }
+        let hz = options.displayMaxRefresh.flatMap { $0 > 60 ? $0 : nil }
+        if px != nil || hz != nil {
+            var title: [String] = []
+            if let px { title.append("分辨率 ≤ 屏幕原生 \(px[0])×\(px[1])") }
+            if let hz { title.append("刷新率 \(hz) Hz") }
+            r.append(TweakRule("r_mode", .fitDisplay(width: px?[0], height: px?[1], refresh: hz), .resolution,
+                               title: "显示模式适配屏幕：" + title.joined(separator: "，"),
+                               detail: "r_mode 超过屏幕物理像素时（例如 MacBook Air 默认缩放模式的 2940×1912，或拔掉外接 4K 显示器后遗留的设置），多渲染的像素屏幕显示不出来，降到原生分辨率画面完全一样。高刷新率屏幕（ProMotion 120Hz、外接 144Hz）若 r_mode 记录的是 60Hz，全屏时屏幕会被锁在 60Hz，开着垂直同步就超不过 60 帧，这里改为屏幕最高刷新率。",
                                impact: .unchanged))
         }
         if options.fullscreen {

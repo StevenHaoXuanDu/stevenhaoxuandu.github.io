@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @Published var resources: ResourceSnapshot?
     @Published var resourcesLoading = false
     @Published var displayPixels: [Int]?
+    @Published var displayMaxRefresh: Int?
 
     // 引擎底层：MoltenVK / 日志 / 磁盘
     @Published var moltenVKBinary: URL?
@@ -518,6 +519,7 @@ final class AppModel: ObservableObject {
         thermal.refreshRunningState()
 
         displayPixels = ResourceMonitor.nativePanelPixels()
+        displayMaxRefresh = NSScreen.main.map { $0.maximumFramesPerSecond }
         gameInfo = GameInspector.inspect(paths: paths, appURL: appURL)
         refreshEngineInfo()
         steamArch = Self.steamAppURL().map(GameInspector.bundleArch) ?? .unknown
@@ -553,6 +555,7 @@ final class AppModel: ObservableObject {
     var effectiveOptions: OptimizationOptions {
         var o = options
         o.displayPixels = displayPixels
+        o.displayMaxRefresh = displayMaxRefresh
         return o
     }
 

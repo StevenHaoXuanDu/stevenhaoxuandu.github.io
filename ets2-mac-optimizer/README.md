@@ -23,6 +23,7 @@
 | 游戏模式 | 默认全屏（`r_fullscreen 1`），macOS 只在全屏时开启游戏模式；如果装了 Xcode，游戏期间用 `gamepolicyctl game-mode set on` 强制开启，游戏退出后恢复为 auto |
 | 调试残留清理 | 清除 launchd 会话中的 `MTL_DEBUG_LAYER`、`MTL_SHADER_VALIDATION`、`MVK_CONFIG_DEBUG`、`MVK_CONFIG_TRACE_VULKAN_CALLS`、`MVK_CONFIG_FORCE_LOW_POWER_GPU`、`VK_INSTANCE_LAYERS` 等变量，关闭 `g_texture_usage_stats` / `r_wireframe`；还原时全部恢复 |
 | 分辨率不超过屏幕物理像素 | 从显示模式的原生标记读取面板真实分辨率。`r_mode` 超过面板像素时（例如 MacBook Air 默认缩放模式的后备缓冲 2940×1912 > 面板 2560×1664，或拔掉外接 4K 显示器后遗留的 3840×2160），降到面板原生分辨率。屏幕显示不出多余像素，画面完全一样，GPU 少渲染约 24%～50% 的像素 |
+| 刷新率解锁 | ProMotion（120Hz）或外接高刷显示器上，`r_mode` 若仍记录 60Hz，全屏时屏幕会被锁在 60Hz。工具会把它改为屏幕最高刷新率（`NSScreen.maximumFramesPerSecond`） |
 | 释放资源 | 统计每个前台应用（含其包内的辅助进程，例如浏览器渲染进程）的内存和 CPU 占用，以及内存压力和交换区用量；勾选后一键正常退出 |
 | 双显卡 Intel Mac | 通过 `pmset gpuswitch 1` 固定使用独立显卡 |
 | MoltenVK 升级（修改游戏本体） | 读取游戏包内 `libMoltenVK.dylib` 的版本（Mach-O `LC_ID_DYLIB`）和游戏的代码签名，即强化运行时和库验证授权。可以换成 Khronos 官方发布的新版：会检查架构、版本和签名限制，库验证开启时拒绝替换，避免游戏无法启动；原版先备份，替换后做 ad-hoc 签名；游戏更新后自动识别；可一键换回 |

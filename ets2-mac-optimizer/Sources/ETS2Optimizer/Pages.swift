@@ -485,6 +485,9 @@ struct ResourcesView: View {
                         if let px = model.displayPixels {
                             LabeledContent("屏幕物理像素", value: "\(px[0])×\(px[1])")
                         }
+                        if let hz = model.displayMaxRefresh {
+                            LabeledContent("屏幕最高刷新率", value: "\(hz) Hz")
+                        }
                         Text("ETS2 在城市和高速路口会持续加载贴图与模型。内存不够时，系统会压缩内存或换页到 SSD，表现为周期性卡顿。游戏前退出占用大的应用，是不改画质就能见效的办法。")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }

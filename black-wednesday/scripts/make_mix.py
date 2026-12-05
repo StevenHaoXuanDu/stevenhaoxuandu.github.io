@@ -281,6 +281,15 @@ for b in [8, 24, 32, 48]:
 for b in [5, 6, 12, 16, 20, 28, 37, 52, 55, 61, 65, 68, 73, 77]:
     add(bar(b) - 0.25, whoosh(0.5), 0.05)
 
+# beat-locked data cutaways (src/data.ts INSERT_BARS): whoosh in, terminal click + blip on entry
+INSERT_BARS = [7, 13, 18, 22, 26, 30, 34, 38, 42, 44, 46, 50, 64, 67]
+for n in INSERT_BARS:
+    s0 = bar(n) - 2 * BEAT
+    add(s0 - 0.2, whoosh(0.4), 0.06)
+    add(s0, click(0.02, 3200), 0.32)
+    add(s0, beep(2400, 0.04), 0.05)
+    add(s0 + BEAT, click(0.015, 2200), 0.2)
+
 add(bar(6), click(0.03, 1500), 0.6)  # lock closes
 for i, b in enumerate([8, 9, 10]):
     add(bar(b), beep(1600 + i * 200), 0.14)

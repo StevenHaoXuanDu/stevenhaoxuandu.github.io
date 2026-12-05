@@ -1,8 +1,9 @@
 import React from "react";
-import { AbsoluteFill, Sequence, staticFile, useCurrentFrame, useVideoConfig, interpolate } from "remotion";
+import { AbsoluteFill, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Audio } from "@remotion/media";
 import { loadFont } from "@remotion/fonts";
-import { BAR, DROP, DROP_END, FIFTEEN, GRID_START, JUGULAR, RATE_KEYS, SHATTER, SHOTS, bar, pw, snapBeat } from "./data";
+import { BAR, DROP, DROP_END, FIFTEEN, GRID_START, JUGULAR, SHATTER, SHOTS, bar, pw, rateAt, snapBeat } from "./data";
+import { INSERT_CUTS, Inserts } from "./inserts";
 import "./cjk-fonts";
 import { SHOT_COMPONENTS } from "./shots";
 import { C, CN, MONO, WarpContext, ip } from "./ui";
@@ -102,7 +103,7 @@ const Flash: React.FC = () => {
 };
 
 /** Hard-cut accent: RGB slices + flash for a few frames at every shot change. */
-const CUTS = SHOTS.map((s) => s.from).filter((f) => f >= 6);
+const CUTS = [...SHOTS.map((s) => s.from).filter((f) => f >= 6), ...INSERT_CUTS].sort((a, b) => a - b);
 const CutGlitch: React.FC = () => {
   const t = useGlobalT();
   const cut = CUTS.find((c) => t >= c && t < c + 0.16);
@@ -137,16 +138,26 @@ const CutGlitch: React.FC = () => {
   );
 };
 
-/** Each shot: warped clock + punch-in zoom from the cut. */
-const ShotWrap: React.FC<{ children: React.ReactNode; warp: [number, number][] }> = ({ children, warp }) => {
+/** Each shot: warped clock, a punch-in from the cut and a slow pseudo-3D camera drift. */
+const ShotWrap: React.FC<{ children: React.ReactNode; warp: [number, number][]; index: number }> = ({ children, warp, index }) => {
   const t = useGlobalTLocal();
   const fn = React.useCallback((x: number) => pw(x, warp), [warp]);
   const punch = 1 + 0.07 * Math.exp(-t * 9);
   const blur = 10 * Math.exp(-t * 16);
+  const dir = index % 2 === 0 ? 1 : -1;
+  const ry = dir * (9 * Math.exp(-t * 6) + 1.6 * Math.sin(t * 0.45 + index));
+  const rx = 1.1 * Math.sin(t * 0.33 + index * 1.7) + 4 * Math.exp(-t * 6);
   return (
     <WarpContext.Provider value={fn}>
-      <AbsoluteFill style={{ scale: String(punch), filter: blur > 0.3 ? `blur(${blur}px)` : undefined }}>
-        {children}
+      <AbsoluteFill style={{ perspective: "2400px" }}>
+        <AbsoluteFill
+          style={{
+            transform: `rotateX(${rx}deg) rotateY(${ry}deg) scale(${punch * 1.045})`,
+            filter: blur > 0.3 ? `blur(${blur}px)` : undefined,
+          }}
+        >
+          {children}
+        </AbsoluteFill>
       </AbsoluteFill>
     </WarpContext.Provider>
   );
@@ -154,11 +165,6 @@ const ShotWrap: React.FC<{ children: React.ReactNode; warp: [number, number][] }
 /** Inside a Sequence, useCurrentFrame is already local. */
 const useGlobalTLocal = useGlobalT;
 
-const rateAt = (t: number) => {
-  const xs = RATE_KEYS.map((k) => k[0]);
-  const ys = RATE_KEYS.map((k) => k[1]);
-  return interpolate(t, xs, ys, { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-};
 
 /** Persistent £/DM monitor, top-right, with a live sparkline. */
 const Hud: React.FC = () => {
@@ -185,7 +191,7 @@ const Hud: React.FC = () => {
       style={{
         position: "absolute",
         right: 90,
-        top: t >= bar(48) ? 86 : 70,
+        top: 86,
         padding: "12px 20px",
         border: `1px solid ${color}`,
         background: "rgba(8,10,16,0.6)",
@@ -343,18 +349,19 @@ export const BlackWednesday: React.FC<Props> = ({ credit }) => {
   return (
     <AbsoluteFill style={{ background: C.char }}>
       <Shake>
-        {SHOTS.map((s) => {
+        {SHOTS.map((s, i) => {
           const Comp = SHOT_COMPONENTS[s.id];
           const from = Math.round(s.from * fps);
           const to = Math.round(s.to * fps);
           return (
             <Sequence key={s.id} name={s.id} from={from} durationInFrames={to - from}>
-              <ShotWrap warp={s.warp}>
+              <ShotWrap warp={s.warp} index={i}>
                 <Comp />
               </ShotWrap>
             </Sequence>
           );
         })}
+        <Inserts />
         <Shockwaves />
         <LightSweep />
         <Particles />

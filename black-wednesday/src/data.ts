@@ -84,6 +84,8 @@ export const pw = (x: number, pts: [number, number][], inv = false) => {
 
 /** Global £/DM rate keyframes for the HUD (seconds → rate). */
 export const RATE_KEYS: [number, number][] = [
+  [bar(5), 2.95],
+  [bar(16), 2.93],
   [bar(20), 2.9],
   [bar(24), 2.85],
   [bar(32), 2.83],
@@ -102,3 +104,50 @@ export const RATE_KEYS: [number, number][] = [
 /** Snap a global time to the nearest beat (no-op before the song starts). */
 export const snapBeat = (t: number) =>
   t < GRID_START ? t : GRID_START + Math.round((t - GRID_START) / BEAT) * BEAT;
+
+/* ------------------------------------------------------------------ */
+/* Market data used by the ticker, quote boards and price wall         */
+/* ------------------------------------------------------------------ */
+
+const clampKeys = (t: number, keys: [number, number][]) => {
+  if (t <= keys[0][0]) return keys[0][1];
+  if (t >= keys[keys.length - 1][0]) return keys[keys.length - 1][1];
+  return pw(t, keys);
+};
+
+/** £/DM in video time (narrative path, matches the HUD). */
+export const rateAt = (t: number) => clampKeys(t, RATE_KEYS);
+
+/** USD/DM: dollar sliding toward its 1992 lows, then recovering after the crisis. */
+const USD_DEM: [number, number][] = [
+  [bar(5), 1.52],
+  [bar(16), 1.5],
+  [bar(20), 1.45],
+  [bar(26), 1.4],
+  [bar(48), 1.44],
+  [DROP, 1.46],
+  [DROP_END, 1.48],
+];
+export const usdDemAt = (t: number) => clampKeys(t, USD_DEM);
+export const DEM_FRF = 3.3539;
+
+/** UK base rate: 14% on ERM entry, cut to 10% by 1992, then 12% and 15% on the day. */
+export const ukBaseAt = (t: number) => {
+  if (t >= FIFTEEN) return 15;
+  if (t >= bar(62)) return 12;
+  if (t < bar(16)) return 14;
+  const n = Math.min(8, Math.floor((t - bar(16)) / (BAR / 2)));
+  return 14 - 0.5 * n;
+};
+
+/** Bundesbank discount rate: 6% (1990) → 8.75% (Jul 1992) → 8.25% (14 Sep 1992). */
+export const bubaDiscAt = (t: number) => {
+  if (t >= bar(44)) return 8.25;
+  if (t < bar(16)) return 6;
+  const steps = [6, 6.5, 7.5, 8, 8.75];
+  return steps[Math.min(4, Math.floor((t - bar(16)) / BAR))];
+};
+
+/** Cutaways: each fills the two beats before bar n, then the picture snaps back on the downbeat. */
+export const INSERT_BARS = [7, 13, 18, 22, 26, 30, 34, 38, 42, 44, 46, 50, 64, 67];
+export const insertStart = (n: number) => bar(n) - 2 * BEAT;

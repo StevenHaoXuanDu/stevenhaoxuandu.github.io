@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { FEATURES_B64, FEATURE_STRIDE } from "./audio-features";
-import { BAR, BEAT, DROP, DROP_END, GRID_START, bar, sectionAt } from "./data";
+import { BAR, BEAT, DEM_FRF, DROP, DROP_END, GRID_START, bar, bubaDiscAt, rateAt, sectionAt, ukBaseAt, usdDemAt } from "./data";
 import { C, CN, MONO, ip, rnd } from "./ui";
 
 /* ------------------------------------------------------------------ */
@@ -310,17 +310,37 @@ export const Particles: React.FC = () => {
 /* Ticker tape across the top in Act III                                */
 /* ------------------------------------------------------------------ */
 
-const TICKER =
-  "GBP/DEM 2.7780 ▼  ·  BoE BASE RATE 10% → 12% → 15%  ·  SELL GBP  ·  QUANTUM FUND $10,000,000,000 SHORT  ·  ERM FLOOR 2.778  ·  BUNDESBANK HOLDS  ·  HM TREASURY  ·  ";
+const pad = (s: string, n: number) => s.padStart(n, " ");
+
+/** Live ticker text: prices and rates at time t (fixed width so the scroll never jumps). */
+const tickerText = (t: number) => {
+  const r = rateAt(t);
+  const usd = usdDemAt(t);
+  const pct = (x: number) => pad(`${x.toFixed(2)}%`, 6);
+  return [
+    `GBP/DEM ${r.toFixed(4)} ▼`,
+    `GBP/USD ${(r / usd).toFixed(4)}`,
+    `USD/DEM ${usd.toFixed(4)}`,
+    `GBP/FRF ${(r * DEM_FRF).toFixed(4)}`,
+    `UK BASE ${pct(ukBaseAt(t))}`,
+    `BUBA DISC ${pct(bubaDiscAt(t))}`,
+    `ERM FLOOR 2.7780`,
+    `CEILING 3.1320`,
+    t >= bar(48) ? "SELL GBP" : "CENTRAL 2.9500",
+  ].join("  ·  ") + "  ·  ";
+};
 
 export const Ticker: React.FC = () => {
   const { t } = useGlobal();
-  if (t < bar(48) || t >= DROP_END) return null;
+  if (t < bar(5) || t >= DROP_END) return null;
   const drop = t >= DROP;
-  const speed = drop ? 420 : 160;
-  const x = -((t - bar(48)) * speed) % 2600;
+  const speed = drop ? 420 : t >= bar(48) ? 200 : 120;
+  const text = tickerText(t);
+  const unit = text.length * 22 * 0.6 + text.length * 3;
+  const x = -(((t - bar(5)) * speed) % unit);
   const c = clock(t);
   const flash = drop && c.sinceBeat < 0.08;
+  const o = ip(t, [bar(5), bar(5) + 0.5], [0, 1]);
   return (
     <div
       style={{
@@ -330,6 +350,7 @@ export const Ticker: React.FC = () => {
         top: 22,
         height: 40,
         overflow: "hidden",
+        opacity: o,
         background: drop ? (flash ? C.red : "rgba(229,23,63,0.75)") : "rgba(10,13,18,0.8)",
         borderTop: `1px solid ${drop ? C.red : C.tealDim}`,
         borderBottom: `1px solid ${drop ? C.red : C.tealDim}`,
@@ -341,14 +362,14 @@ export const Ticker: React.FC = () => {
           position: "absolute",
           left: x,
           top: 6,
-          whiteSpace: "nowrap",
+          whiteSpace: "pre",
           fontFamily: MONO,
           fontSize: 22,
           letterSpacing: 3,
           color: drop ? "#fff" : C.teal,
         }}
       >
-        {TICKER.repeat(6)}
+        {text.repeat(4)}
       </div>
     </div>
   );

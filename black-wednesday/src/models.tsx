@@ -163,8 +163,6 @@ export const Lock: React.FC<{ closed: number; broken?: number; color?: string }>
         <g transform={`translate(0 ${-lift}) rotate(${rot} 300 220)`}>
           <path d="M110 236 V150 a100 100 0 0 1 200 0 V236" fill="none" stroke="url(#lk-shackle)" strokeWidth={30} strokeLinecap="butt" />
           <path d="M110 236 V150 a100 100 0 0 1 200 0 V236" fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={3} transform="translate(-7 0)" />
-          {/* notch where the bolt engages */}
-          <rect x={296} y={196} width={28} height={10} fill="#0B1220" />
         </g>
         <rect x={50} y={220} width={320} height={270} rx={30} fill="url(#lk-body)" stroke={color} strokeWidth={5} />
         <rect x={66} y={236} width={288} height={238} rx={20} fill="none" stroke={color} strokeOpacity={0.35} strokeWidth={2} />

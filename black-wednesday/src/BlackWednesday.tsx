@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Sequence, staticFile, useCurrentFrame, useVideoConfig, interpolate } from "remotion";
 import { Audio } from "@remotion/media";
 import { loadFont } from "@remotion/fonts";
-import { DROP, RATE_KEYS, SHOTS } from "./data";
+import { BEAT, DROP, GRID_START, RATE_KEYS, SHOTS, snapBeat } from "./data";
 import "./cjk-fonts";
 import { SHOT_COMPONENTS } from "./shots";
 import { C, CN, MONO, ip } from "./ui";
@@ -21,21 +21,53 @@ const useGlobalT = () => {
 /** Big impact moments (seconds → strength) on top of every drop beat. */
 const HITS: [number, number][] = [
   [21.5, 10],
-  [110.5, 14],
+  [111, 14],
   [145, 46],
   [155, 18],
   [157, 30],
   [173, 50],
-  [196, 44],
+  [197, 44],
 ];
-const FLASHES = [16.5, 21.3, 145, 157, 173, 196];
+const FLASHES = [16.5, 21.3, 145, 157, 173, 197];
+
+/** Heartbeat thumps in the cold open (mirrors scripts/make_audio.py). */
+const HEARTBEATS: number[] = (() => {
+  const out: number[] = [];
+  let h = 6;
+  while (h < 17) {
+    out.push(h);
+    h += h < 12 ? 1 : 0.75;
+  }
+  return out;
+})();
+
+/** 0..1 pulse that follows the kick drum / heartbeat of the soundtrack. */
+const pulseAt = (t: number) => {
+  if (t < GRID_START) {
+    let p = 0;
+    for (const h of HEARTBEATS) if (t >= h) p = Math.max(p, 0.7 * Math.exp(-(t - h) * 9));
+    return p;
+  }
+  const sinceBar = (t - GRID_START) % (BEAT * 4);
+  const sinceBeat = (t - GRID_START) % BEAT;
+  const sinceKick = t < 53 ? (t - GRID_START) % (BEAT * 2) : sinceBeat;
+  if (t < 125) return 0.55 * Math.exp(-sinceKick * 10) + 0.45 * Math.exp(-sinceBar * 7);
+  if (t < 144.5) {
+    const step = t < 133 ? 0.25 : t < 139 ? 0.125 : 0.0625;
+    return (0.3 + 0.7 * ((t - 125) / 19.5)) * Math.exp(-((t - 125) % step) * 30);
+  }
+  if (t < 145) return 0;
+  if (t < 199.5) return Math.exp(-sinceBeat * 12) * (0.7 + 0.3 * Math.exp(-sinceBar * 5));
+  if (t >= 201 && t < 226) return 0.35 * Math.exp(-((t - 201) % 1) * 8) * ip(t, [201, 226], [1, 0]);
+  return 0;
+};
 
 const shakeAt = (t: number) => {
   let amp = 0;
   for (const [h, s] of HITS) {
     if (t >= h) amp += s * Math.exp(-(t - h) * 9);
   }
-  if (t >= DROP && t < 196) {
+  if (t >= DROP && t < 197) {
     const b = DROP + Math.floor((t - DROP) / 0.5) * 0.5;
     amp += 9 * Math.exp(-(t - b) * 16);
   }
@@ -45,11 +77,13 @@ const shakeAt = (t: number) => {
 const Shake: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const t = useGlobalT();
   const a = shakeAt(t);
+  const p = pulseAt(t);
   return (
     <AbsoluteFill
       style={{
         translate: `${Math.sin(t * 97) * a}px ${Math.cos(t * 71) * a}px`,
-        scale: String(1 + a / 500),
+        scale: String(1 + a / 500 + p * 0.018),
+        filter: `brightness(${1 + p * 0.22})`,
       }}
     >
       {children}
@@ -63,6 +97,43 @@ const Flash: React.FC = () => {
   return <AbsoluteFill style={{ background: "#F4F7FA", opacity: o * 0.85, pointerEvents: "none" }} />;
 };
 
+
+/** Hard-cut accent: RGB slices + flash for a few frames at every shot change. */
+const CUTS = SHOTS.map((s) => s.from).filter((f) => f >= 6);
+const CutGlitch: React.FC = () => {
+  const t = useGlobalT();
+  const cut = CUTS.find((c) => t >= c && t < c + 0.14);
+  if (cut === undefined) return null;
+  const dt = t - cut;
+  const k = 1 - dt / 0.14;
+  const frame = Math.floor(dt * 30);
+  return (
+    <AbsoluteFill style={{ pointerEvents: "none" }}>
+      {new Array(9).fill(0).map((_, i) => {
+        const r = Math.sin((cut * 13.7 + i * 7.3 + frame * 3.1) * 12.9898) * 43758.5453;
+        const f = r - Math.floor(r);
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: `${f * 100}%`,
+              height: 6 + f * 50,
+              translate: `${(f - 0.5) * 160 * k}px 0px`,
+              background: i % 2 ? C.red : C.teal,
+              opacity: 0.35 * k,
+              mixBlendMode: "screen",
+            }}
+          />
+        );
+      })}
+      <AbsoluteFill style={{ background: "#fff", opacity: 0.22 * k * k }} />
+    </AbsoluteFill>
+  );
+};
+
 const rateAt = (t: number) => {
   const xs = RATE_KEYS.map((k) => k[0]);
   const ys = RATE_KEYS.map((k) => k[1]);
@@ -72,15 +143,15 @@ const rateAt = (t: number) => {
 /** Persistent £/DM monitor, top-right. */
 const Hud: React.FC = () => {
   const t = useGlobalT();
-  const visible = t >= 64 && t < 199.5 && !(t >= 139 && t < 145);
+  const visible = t >= 63 && t < 200.5 && !(t >= 139 && t < 145);
   if (!visible) return null;
-  const pinned = t >= 145 && t < 196;
+  const pinned = t >= 145 && t < 197;
   const jitter = pinned ? (Math.floor(t * 8) % 3) * 0.0004 : 0;
   const r = rateAt(t) + jitter;
   const danger = r < 2.8;
-  const hz = t < 113 ? 0.5 : t < 139 ? 2 : 6;
-  const blink = Math.sin(t * Math.PI * 2 * hz) > -0.6;
-  const fadeIn = ip(t, [64, 65], [0, 1]);
+  const period = t < 113 ? BEAT * 4 : t < 145 ? BEAT : BEAT / 2;
+  const blink = (t - GRID_START) % period < 0.12;
+  const fadeIn = ip(t, [63, 64], [0, 1]);
   const color = danger ? C.red : C.teal;
   return (
     <div
@@ -93,7 +164,7 @@ const Hud: React.FC = () => {
         background: "rgba(8,10,16,0.55)",
         fontFamily: MONO,
         color: C.white,
-        opacity: fadeIn * (blink ? 0.92 : 0.6),
+        opacity: fadeIn * (blink ? 1 : 0.68),
         boxShadow: danger ? `0 0 24px ${C.redGlow}` : "none",
         minWidth: 300,
       }}
@@ -121,14 +192,18 @@ const Captions: React.FC = () => {
   const t = useGlobalT();
   let text = "";
   let a = 0;
+  let pop = 1;
   for (const s of SHOTS) {
     if (t < s.from || t >= s.to) continue;
     const local = t - s.from;
-    s.captions.forEach(([st, txt], i) => {
-      const end = i + 1 < s.captions.length ? s.captions[i + 1][0] : s.to - s.from - 0.15;
+    const snap = (x: number) => snapBeat(s.from + x) - s.from;
+    s.captions.forEach(([st0, txt], i) => {
+      const st = snap(st0);
+      const end = i + 1 < s.captions.length ? snap(s.captions[i + 1][0]) : s.to - s.from - 0.15;
       if (local >= st && local < end) {
         text = txt;
-        a = Math.min(ip(local, [st, st + 0.2], [0, 1]), ip(local, [end - 0.15, end], [1, 0]));
+        a = Math.min(ip(local, [st, st + 0.12], [0, 1]), ip(local, [end - 0.12, end], [1, 0]));
+        pop = 1 + 0.06 * Math.exp(-(local - st) * 14);
       }
     });
   }
@@ -142,6 +217,7 @@ const Captions: React.FC = () => {
         bottom: 92,
         textAlign: "center",
         opacity: a,
+        scale: String(pop),
       }}
     >
       <span
@@ -234,6 +310,7 @@ export const BlackWednesday: React.FC<Props> = ({ credit }) => {
       </Shake>
       <Hud />
       <Captions />
+      <CutGlitch />
       <Flash />
       <Film credit={credit} />
       <Audio src={staticFile("soundtrack.wav")} />

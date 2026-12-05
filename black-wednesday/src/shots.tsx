@@ -509,17 +509,17 @@ const Easing2 = (n: number) => 1 - Math.pow(1 - n, 3);
 
 export const S06: React.FC = () => (
   <AbsoluteFill style={{ background: C.char }}>
-    <Cage tCenter={0.3} tUpper={2.8} tLower={4.1} tEmph={6.2} />
+    <Cage tCenter={0.5} tUpper={3.0} tLower={4.0} tEmph={6.0} />
   </AbsoluteFill>
 );
 
 export const S07: React.FC = () => {
   const t = useT();
-  const fireworks = t > 5.2;
+  const fireworks = t > 5.0;
   return (
     <AbsoluteFill style={{ background: C.char }}>
       {!fireworks ? (
-        <AbsoluteFill style={{ scale: String(ip(t, [0, 5.2], [1, 1.06])) }}>
+        <AbsoluteFill style={{ scale: String(ip(t, [0, 5.0], [1, 1.06])) }}>
           <Cage tCenter={-5} tUpper={-5} tLower={-5} tEmph={-5} bars={ip(t, [0.4, 3.5], [0, 1], inOut)} />
           <div
             style={{
@@ -545,7 +545,7 @@ export const S07: React.FC = () => {
             {new Array(7).fill(0).map((_, k) => {
               const cx = 300 + rnd(`fx${k}`) * 1320;
               const cy = 180 + rnd(`fy${k}`) * 420;
-              const t0 = 5.2 + rnd(`ft${k}`) * 1.8;
+              const t0 = 5.0 + rnd(`ft${k}`) * 1.8;
               const p = (t - t0) / 1.6;
               if (p < 0 || p > 1) return null;
               return (
@@ -636,8 +636,8 @@ export const S08: React.FC = () => {
 
 export const S09: React.FC = () => {
   const t = useT();
-  const bomb = t > 5.0;
-  const remain = Math.max(0, 6 - Math.floor((t - 5.0) * 2) * 0.5);
+  const bomb = t > 6.0;
+  const remain = Math.max(0, 6 - Math.floor((t - 6.0) * 2) * 0.5);
   return (
     <AbsoluteFill style={{ background: C.char }}>
       {!bomb ? (
@@ -737,10 +737,10 @@ export const S12: React.FC = () => {
 export const S13: React.FC = () => {
   const t = useT();
   const strike = ip(t, [2.0, 2.3], [0, 1]);
-  const jugular = t > 6.5;
+  const jugular = t > 6.0;
   return (
-    <AbsoluteFill style={{ background: jugular || t > 5.9 ? "#000" : C.char }}>
-      {t < 5.9 ? (
+    <AbsoluteFill style={{ background: jugular || t > 5.5 ? "#000" : C.char }}>
+      {t < 5.5 ? (
         <Center>
           <div style={{ position: "relative" }}>
             <BigNum text="$1.5B" size={260} />
@@ -771,8 +771,8 @@ export const S13: React.FC = () => {
               fontSize: 116,
               color: C.white,
               letterSpacing: 4,
-              scale: String(ip(t, [6.5, 9], [1.04, 1])),
-              opacity: ip(t, [6.5, 6.6], [0, 1]),
+              scale: String(ip(t, [6.0, 9], [1.04, 1])),
+              opacity: ip(t, [6.0, 6.1], [0, 1]),
             }}
           >
             GO FOR THE JUGULAR
@@ -1041,17 +1041,17 @@ export const S20: React.FC = () => {
 
 export const S21: React.FC = () => {
   const t = useT();
-  const black = t >= 4.5 && t < 5.0;
-  const big = t >= 5.0;
+  const black = t >= 3.5 && t < 4.0;
+  const big = t >= 4.0;
   return (
     <AbsoluteFill style={{ background: black || big ? "#000" : C.char }}>
-      {t < 4.5 ? (
+      {t < 3.5 ? (
         <>
           <Stamp text="WED 16 SEP 1992 · 14:15" />
           <Center style={{ translate: "0px 30px" }}>
             <CRT width={1200} height={560} label="ARCHIVE · HM TREASURY">
               <NameCard t0={0.4} name="NORMAN LAMONT" role="CHANCELLOR OF THE EXCHEQUER" x={90} y={170} />
-              <div style={{ position: "absolute", left: 90, top: 370, fontFamily: CN, fontSize: 48, color: C.white, opacity: ip(t, [2.0, 2.5], [0, 1]) }}>
+              <div style={{ position: "absolute", left: 90, top: 370, fontFamily: CN, fontSize: 48, color: C.white, opacity: ip(t, [1.5, 2.0], [0, 1]) }}>
                 “明天，加到……”
               </div>
             </CRT>
@@ -1059,9 +1059,9 @@ export const S21: React.FC = () => {
         </>
       ) : null}
       {big ? (
-        <Center style={{ translate: `0px ${ip(t, [5.0, 5.15, 5.4], [0, 20, 0])}px` }}>
-          <BigNum text="15%" color={C.red} size={620} scale={slam(t, 5.0, 2.4)} />
-          <div style={{ fontFamily: MONO, fontSize: 40, color: C.white, letterSpacing: 16, opacity: ip(t, [5.6, 6.0], [0, 1]) }}>EFFECTIVE TOMORROW</div>
+        <Center style={{ translate: `0px ${ip(t, [4.0, 4.15, 4.4], [0, 20, 0])}px` }}>
+          <BigNum text="15%" color={C.red} size={620} scale={slam(t, 4.0, 2.4)} />
+          <div style={{ fontFamily: MONO, fontSize: 40, color: C.white, letterSpacing: 16, opacity: ip(t, [4.6, 5.0], [0, 1]) }}>EFFECTIVE TOMORROW</div>
         </Center>
       ) : null}
     </AbsoluteFill>
@@ -1175,7 +1175,7 @@ export const S24: React.FC = () => {
   const t = useT();
   const flashes = [0.4, 0.7, 1.1, 1.5, 1.9, 2.4, 2.8, 3.3, 3.9, 4.4];
   const fl = flashes.reduce((m, f) => Math.max(m, ip(t, [f, f + 0.05, f + 0.2], [0, 1, 0])), 0);
-  const broken = ip(t, [7.5, 8.4], [0, 1], outExpo);
+  const broken = ip(t, [7.0, 7.9], [0, 1], outExpo);
   return (
     <AbsoluteFill style={{ background: "#05070C" }}>
       <Stamp text="WED 16 SEP 1992 · 19:30" />
@@ -1188,7 +1188,7 @@ export const S24: React.FC = () => {
           {[
             ["英国退出欧洲汇率机制", 4.6],
             ["加息取消", 6.0],
-            ["英镑自由浮动", 7.6],
+            ["英镑自由浮动", 7.0],
           ].map(([txt, t0]) => (
             <div
               key={txt as string}
@@ -1316,16 +1316,16 @@ export const S26: React.FC = () => {
 export const S27: React.FC = () => {
   const t = useT();
   const lines: [number, string, string][] = [
-    [0.4, "国家意志，可以和市场对抗一时，", C.white],
-    [2.2, "却扭转不了冰冷的经济规律。", C.white],
-    [4.2, "没有永远不倒的帝国。", C.white],
-    [6.0, "只有永远流动、永远在寻找裂缝的——", C.white],
-    [7.6, "资本。", C.white],
+    [0.3, "国家意志，可以和市场对抗一时，", C.white],
+    [2.0, "却扭转不了冰冷的经济规律。", C.white],
+    [3.8, "没有永远不倒的帝国。", C.white],
+    [5.4, "只有永远流动、永远在寻找裂缝的——", C.white],
+    [6.9, "资本。", C.white],
   ];
-  const fadeAll = ip(t, [9.2, 9.9], [1, 0]);
+  const fadeAll = ip(t, [8.2, 8.9], [1, 0]);
   return (
     <AbsoluteFill style={{ background: "#03050A" }}>
-      <AbsoluteFill style={{ scale: String(ip(t, [0, 10], [1.25, 1.0])), opacity: ip(t, [0, 1], [0, 0.55]) * fadeAll }}>
+      <AbsoluteFill style={{ scale: String(ip(t, [0, 9], [1.25, 1.0])), opacity: ip(t, [0, 1], [0, 0.55]) * fadeAll }}>
         <AbsoluteFill style={{ background: `linear-gradient(#03050A, ${C.bg})` }} />
         <SkylineDetailed seed="london-end" t={t} baseY={H + 60} />
         <Rain count={220} opacity={0.35} speed={0.25} />

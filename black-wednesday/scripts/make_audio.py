@@ -202,14 +202,47 @@ for k in range(25):
         break
     freqs, root = CHORDS[k % 4]
     add(music, st, pad(freqs, 4.4, 1100 if st < 75 else 1500, 0.6), 0.32)
+def clap():
+    t = tt(0.3)
+    s = np.zeros_like(t)
+    for d in (0.0, 0.012, 0.024):
+        td = np.maximum(t - d, 0)
+        s += bp(noise(0.3), 900, 5000) * np.exp(-td * 40) * (t >= d)
+    return s * 0.6 + bp(noise(0.3), 900, 4000) * np.exp(-t * 9) * 0.3
+
+
+def crash(d=2.2):
+    t = tt(d)
+    return hp(noise(d), 4000) * np.exp(-t * 2.2)
+
+
+def reverse_swell(d=1.0):
+    return crash(d)[::-1] * np.linspace(0, 1, int(d * SR)) ** 2
+
+
 for b in range(0, 200):
     st = 25 + b * 0.5
     if st >= 125:
         break
-    if b % 2 == 0:
-        add(music, st, kick(0.6), 0.22 if st < 75 else 0.3)
+    if st >= 123:  # drop the kick out for the last bar into the build
+        continue
+    if b % 2 == 0 or st >= 53:
+        add(music, st, kick(0.7), 0.26 if st < 53 else (0.32 if st < 75 else 0.38))
+    if st >= 53 and b % 2 == 1:
+        add(music, st, clap(), 0.16 if st < 75 else 0.22)
     if st >= 35:
-        add(music, st + 0.25, hat(), 0.05)
+        add(music, st + 0.25, hat(), 0.06)
+    if st >= 75:
+        add(music, st + 0.125, hat(0.03), 0.03)
+        add(music, st + 0.375, hat(0.03), 0.03)
+    if 75 <= st < 115 and b % 2 == 1:
+        add(music, st + 0.25, hat(0.18), 0.05)
+# crash + sub on every cut that lands on the grid, reverse swell into act changes
+for c in [25, 35, 45, 53, 63, 75, 85, 95, 105, 113, 125, 133, 139, 153, 161, 169, 177, 189, 201, 211, 221, 231]:
+    add(sfx, c, crash(), 0.07 if c < 201 else 0.04)
+    add(sfx, c, boom(0.8, 60), 0.12)
+for c in [25, 53, 75, 113, 201]:
+    add(sfx, c - 1.0, reverse_swell(1.0), 0.1)
 # synth pulse (8ths), more present in the loop section 75-115
 for b in range(0, 400):
     st = 25 + b * 0.25
@@ -221,11 +254,11 @@ for b in range(0, 400):
 # SFX in acts 1-2
 add(sfx, 28.0, click(0.03, 1500), 0.6)  # lock closes
 add(sfx, 28.03, beep(900, 0.05), 0.1)
-for i, st in enumerate([36.5, 37.8, 39.1]):
+for i, st in enumerate([35.5, 38.0, 39.0]):
     add(sfx, st, beep(1600 + i * 200), 0.15)
-add(sfx, 41.2, beep(2400, 0.2), 0.2)
-add(sfx, 41.2, boom(2.5, 45), 0.25)
-add(sfx, 50.2, boom(2.0, 70), 0.15)  # reunification
+add(sfx, 41.0, beep(2400, 0.2), 0.2)
+add(sfx, 41.0, boom(2.5, 45), 0.25)
+add(sfx, 50.0, boom(2.0, 70), 0.15)  # reunification
 for i in range(12):  # countdown ticks S09
     add(sfx, 69.0 + i * 0.5, tick(), 0.25)
 add(sfx, 75.0, boom(2.5, 50), 0.3)
@@ -235,12 +268,12 @@ for i in range(6):  # keyboard on name cards S10
 add(sfx, 96.0, boom(1.8, 70), 0.35)  # scale slams
 coin = np.sin(2 * np.pi * 2600 * tt(5)) * (0.6 + 0.4 * np.sin(2 * np.pi * 6 * tt(5))) * np.exp(-tt(5) * 0.6)
 add(sfx, 99.0, coin, 0.05)
-add(sfx, 106.0, hp(noise(0.25), 3000) * np.exp(-tt(0.25) * 12), 0.25)  # scratch through $1.5B
+add(sfx, 107.0, hp(noise(0.25), 3000) * np.exp(-tt(0.25) * 12), 0.25)  # scratch through $1.5B
 # silence then dry hit on "GO FOR THE JUGULAR" at 110.5
-gap = (int(109.9 * SR), int(110.5 * SR))
+gap = (int(110.4 * SR), int(111.0 * SR))
 music[gap[0] : gap[1]] *= 0.0
-add(sfx, 110.5, kick(1.6), 0.8)
-add(sfx, 110.5, snare(), 0.4)
+add(sfx, 111.0, kick(1.6), 0.8)
+add(sfx, 111.0, snare(), 0.4)
 for i in range(20):
     add(sfx, 114.0 + i * 0.04, click(0.01, 4000), 0.2)
 fuse = bp(noise(4), 3000, 9000) * (0.6 + 0.4 * lp(noise(4), 20)) * np.clip(tt(4) / 0.3, 0, 1)
@@ -288,7 +321,7 @@ music[int(144.5 * SR) : int(145.0 * SR)] = 0
 sfx[int(144.5 * SR) : int(145.0 * SR)] *= 0.05
 
 # ===== D) Drop 145-200 =====
-DROP_END = 200.0
+DROP_END = 199.5
 for b in range(int((DROP_END - 145) / 0.5)):
     st = 145 + b * 0.5
     bar = int((st - 145) // 2)
@@ -319,13 +352,13 @@ siren = np.sin(2 * np.pi * np.cumsum(700 + 250 * np.sin(2 * np.pi * 0.8 * siren_
 add(sfx, 173.2, siren, 0.05)
 for i in range(4):  # empty-gun clicks S22
     add(sfx, 184.0 + i * 0.5, click(0.02, 1800), 0.5)
-add(sfx, 196.0, glass(2.5), 0.7)
-add(sfx, 196.0, boom(3.0, 50), 0.6)
+add(sfx, 197.0, glass(2.5), 0.7)
+add(sfx, 197.0, boom(3.0, 50), 0.6)
 glitch = bp(noise(2), 200, 8000) * (lp(noise(2), 30) > 0.5)
-add(sfx, 196.3, glitch, 0.1)
+add(sfx, 197.3, glitch, 0.1)
 
 # tape stop on music 198.5-200
-a0, a1 = int(198.5 * SR), int(200.0 * SR)
+a0, a1 = int(199.5 * SR), int(201.0 * SR)
 seg_len = a1 - a0
 speed = np.linspace(1, 0, seg_len) ** 1.5
 pos = a0 + np.cumsum(speed)
@@ -333,8 +366,8 @@ for ch in range(2):
     music[a0:a1, ch] = np.interp(pos, np.arange(N), music[:, ch])
 
 # ===== E) Outro 200-230 (low-pass + reverb) =====
-for k in range(8):
-    st = 200 + k * 4
+for k in range(7):
+    st = 201 + k * 4
     freqs, root = CHORDS[k % 4]
     add(music, st, pad(freqs, 4.4, 2500, 0.4), 0.33)
     for b in range(8):
@@ -342,26 +375,26 @@ for k in range(8):
         if b % 2 == 0:
             add(music, st + b * 0.5, kick(0.8), 0.3)
 for i in range(14):
-    add(sfx, 200.4 + rng.uniform(0, 4.5), shutter(), 0.25, rng.uniform(-0.7, 0.7))
-add(sfx, 207.5, click(0.05, 1200) * 3, 0.5)  # lock snaps
-add(sfx, 207.5, glass(0.5), 0.15)
+    add(sfx, 201.4 + rng.uniform(0, 4.5), shutter(), 0.25, rng.uniform(-0.7, 0.7))
+add(sfx, 208.0, click(0.05, 1200) * 3, 0.5)  # lock snaps
+add(sfx, 208.0, glass(0.5), 0.15)
 bell_t = tt(5)
 bell = sum(np.sin(2 * np.pi * f0 * bell_t) * np.exp(-bell_t * d0) for f0, d0 in [(196, 0.8), (392.5, 1.2), (589, 1.8), (790, 2.4)])
-add(sfx, 213.0, bell, 0.08)
+add(sfx, 214.0, bell, 0.08)
 for i in range(16):
-    add(sfx, 222.0 + i * 0.04, click(0.01, 4000), 0.15)
+    add(sfx, 223.0 + i * 0.04, click(0.01, 4000), 0.15)
 
 # low-pass crossfade for the outro region of the music bus
-o0 = int(199.5 * SR)
+o0 = int(201.0 * SR)
 seg = music[o0:].copy()
 lp1 = np.stack([lp(seg[:, c], 1800, 4) for c in range(2)], 1)
 lp2 = np.stack([lp(seg[:, c], 380, 4) for c in range(2)], 1)
-ts = np.arange(len(seg)) / SR + 199.5
-m1 = np.clip((ts - 200) / 3, 0, 1)[:, None]
-m2 = np.clip((ts - 203) / 3, 0, 1)[:, None]
+ts = np.arange(len(seg)) / SR + 201.0
+m1 = np.clip((ts - 201) / 3, 0, 1)[:, None]
+m2 = np.clip((ts - 204) / 3, 0, 1)[:, None]
 filtered = seg * (1 - m1) + lp1 * m1
 filtered = filtered * (1 - m2) + lp2 * m2
-fade = np.clip((228 - ts) / 10, 0, 1)[:, None]
+fade = np.clip((229 - ts) / 10, 0, 1)[:, None]
 music[o0:] = filtered * fade
 
 # reverb (synthetic IR), heavier on the outro
@@ -371,17 +404,17 @@ ir = lp(ir, 5000)
 ir /= np.sqrt((ir ** 2).sum())
 wet = np.stack([fftconvolve(music[:, c], ir)[:N] for c in range(2)], 1).astype(np.float32)
 wmix = np.full(N, 0.18, np.float32)
-wmix[int(200 * SR) :] = 0.55
+wmix[int(201 * SR) :] = 0.55
 music = music + wet * wmix[:, None]
 
 # ===== F) Rain + clock 226-240 =====
-rain = hp(noise(14), 800) * 0.5 + lp(noise(14), 1500) * 0.5
+rain = hp(noise(13), 800) * 0.5 + lp(noise(13), 1500) * 0.5
 drops = (rng.random(len(rain)) > 0.9995).astype(float)
 rain += hp(drops, 2000) * 6
-rain *= np.clip(tt(14) / 4, 0, 1) * np.clip((14 - tt(14)) / 1.2, 0, 1)
-add(sfx, 226, rain, 0.06)
-for i in range(9):
-    add(sfx, 230.5 + i, tick(2200 if i % 2 == 0 else 1700), 0.2)
+rain *= np.clip(tt(13) / 4, 0, 1) * np.clip((13 - tt(13)) / 1.2, 0, 1)
+add(sfx, 227, rain, 0.06)
+for i in range(8):
+    add(sfx, 231.5 + i, tick(2200 if i % 2 == 0 else 1700), 0.2)
 
 # ===== master =====
 mix = music * 0.85 + sfx

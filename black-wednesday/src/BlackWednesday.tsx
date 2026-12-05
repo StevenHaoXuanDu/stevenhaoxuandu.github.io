@@ -3,13 +3,14 @@ import { AbsoluteFill, Sequence, staticFile, useCurrentFrame, useVideoConfig, in
 import { Audio } from "@remotion/media";
 import { loadFont } from "@remotion/fonts";
 import { DROP, RATE_KEYS, SHOTS } from "./data";
+import "./cjk-fonts";
 import { SHOT_COMPONENTS } from "./shots";
 import { C, CN, MONO, ip } from "./ui";
 
-loadFont({ family: "Plex", url: staticFile("fonts/ibm-plex-mono-latin-400-normal.woff2"), weight: "400" });
-loadFont({ family: "Plex", url: staticFile("fonts/ibm-plex-mono-latin-600-normal.woff2"), weight: "600" });
-loadFont({ family: "Playfair", url: staticFile("fonts/playfair-display-latin-700-normal.woff2"), weight: "700" });
-loadFont({ family: "Playfair", url: staticFile("fonts/playfair-display-latin-900-normal.woff2"), weight: "900" });
+loadFont({ family: "JBMono", url: staticFile("fonts/jetbrains-mono-latin-400-normal.woff2"), weight: "400" });
+loadFont({ family: "JBMono", url: staticFile("fonts/jetbrains-mono-latin-700-normal.woff2"), weight: "700" });
+loadFont({ family: "Cinzel", url: staticFile("fonts/cinzel-latin-700-normal.woff2"), weight: "700" });
+loadFont({ family: "Cinzel", url: staticFile("fonts/cinzel-latin-900-normal.woff2"), weight: "900" });
 
 const useGlobalT = () => {
   const frame = useCurrentFrame();

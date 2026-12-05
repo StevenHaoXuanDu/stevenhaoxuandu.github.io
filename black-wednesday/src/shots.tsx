@@ -11,7 +11,6 @@ import {
   MONO,
   Rain,
   SERIF,
-  Skyline,
   Stamp,
   W,
   fmtInt,
@@ -24,6 +23,7 @@ import {
   typed,
   useT,
 } from "./ui";
+import { Coin, Cylinder, Facade, Handset, Lock, Scale, SkylineDetailed, YAxis } from "./models";
 
 /* ------------------------------------------------------------------ */
 /* Shared pieces                                                       */
@@ -93,6 +93,15 @@ const Cage: React.FC<{
   };
   return (
     <svg width={W} height={H} style={{ position: "absolute" }}>
+      <YAxis x={L - 20} top={top} bottom={bottom} lo={2.6} hi={3.3} step={0.1} opacity={draw(tCenter)} />
+      <defs>
+        <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={C.red} stopOpacity={0.06} />
+          <stop offset="0.5" stopColor={C.teal} stopOpacity={0.05} />
+          <stop offset="1" stopColor={C.red} stopOpacity={0.1} />
+        </linearGradient>
+      </defs>
+      <rect x={L} y={y(3.132)} width={(R - L) * draw(tLower)} height={y(2.778) - y(3.132)} fill="url(#band)" />
       {/* grid */}
       {new Array(15).fill(0).map((_, i) => (
         <line key={`v${i}`} x1={L + i * 100} y1={top - 40} x2={L + i * 100} y2={bottom + 40} stroke={C.teal} strokeOpacity={0.07} />
@@ -131,58 +140,6 @@ const Cage: React.FC<{
   );
 };
 
-/** Bank of England-ish neoclassical facade in glowing strokes. */
-const Facade: React.FC<{ color?: string }> = ({ color = C.teal }) => {
-  const cols = 8;
-  return (
-    <svg width={1200} height={760} viewBox="0 0 1200 760">
-      <g fill="none" stroke={color} strokeWidth={3} style={{ filter: `drop-shadow(0 0 8px ${color})` }}>
-        <polygon points="80,230 600,40 1120,230" />
-        <line x1={60} y1={250} x2={1140} y2={250} />
-        <line x1={80} y1={275} x2={1120} y2={275} />
-        {new Array(cols).fill(0).map((_, i) => {
-          const x = 140 + i * 131;
-          return (
-            <g key={i}>
-              <rect x={x - 26} y={285} width={52} height={20} />
-              <line x1={x - 18} y1={305} x2={x - 18} y2={620} />
-              <line x1={x + 18} y1={305} x2={x + 18} y2={620} />
-              <line x1={x} y1={310} x2={x} y2={615} strokeOpacity={0.3} />
-              <rect x={x - 28} y={620} width={56} height={18} />
-            </g>
-          );
-        })}
-        <line x1={60} y1={650} x2={1140} y2={650} />
-        <line x1={30} y1={680} x2={1170} y2={680} />
-        <line x1={0} y1={710} x2={1200} y2={710} />
-      </g>
-    </svg>
-  );
-};
-
-const Lock: React.FC<{ closed: number; broken?: number; color?: string }> = ({
-  closed,
-  broken = 0,
-  color = C.teal,
-}) => {
-  // closed: 0 (open, shackle up) .. 1 (closed); broken: shackle flies away
-  const lift = (1 - closed) * 70 + broken * 380;
-  const rot = broken * -35;
-  return (
-    <svg width={420} height={520} viewBox="0 0 420 520">
-      <g style={{ filter: `drop-shadow(0 0 14px ${color})` }}>
-        <g transform={`translate(0 ${-lift}) rotate(${rot} 300 220)`}>
-          <path d="M110 230 V150 a100 100 0 0 1 200 0 V230" fill="none" stroke={color} strokeWidth={26} strokeLinecap="round" />
-        </g>
-        <rect x={60} y={220} width={300} height={260} rx={28} fill="#0A1222" stroke={color} strokeWidth={6} />
-        <text x={210} y={395} textAnchor="middle" fill={C.white} fontFamily={SERIF} fontSize={170} fontWeight={900}>
-          £
-        </text>
-      </g>
-    </svg>
-  );
-};
-
 /** Price pinned at the floor, a tiny chart. */
 const MiniChart: React.FC<{ t: number; w?: number; h?: number }> = ({ t, w = 640, h = 360 }) => {
   const pts: string[] = [];
@@ -205,66 +162,17 @@ const MiniChart: React.FC<{ t: number; w?: number; h?: number }> = ({ t, w = 640
         上涨空间极小
       </text>
       <line x1={0} x2={w} y1={yFloor} y2={yFloor} stroke={C.red} strokeWidth={4} />
-      <polyline points={pts.join(" ")} fill="none" stroke={C.teal} strokeWidth={4} />
+      <defs>
+        <linearGradient id="mc-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={C.teal} stopOpacity={0.35} />
+          <stop offset="1" stopColor={C.teal} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,${h} ${pts.join(" ")} ${w},${h}`} fill="url(#mc-area)" />
+      <polyline points={pts.join(" ")} fill="none" stroke={C.teal} strokeWidth={4} style={{ filter: `drop-shadow(0 0 8px ${C.teal})` }} />
       <text x={w - 140} y={yFloor + 44} fill={C.red} fontFamily={MONO} fontSize={32}>
         2.778
       </text>
-    </svg>
-  );
-};
-
-/** Balance scale. tilt in degrees (+ = right side down). */
-const Scale: React.FC<{ tilt: number; rightBlock: number; leftLabel: string; rightLabel: string }> = ({
-  tilt,
-  rightBlock,
-  leftLabel,
-  rightLabel,
-}) => {
-  const cx = 960;
-  const cy = 330;
-  const arm = 520;
-  const rad = (tilt * Math.PI) / 180;
-  const lx = cx - arm * Math.cos(rad);
-  const ly = cy - arm * Math.sin(rad);
-  const rx = cx + arm * Math.cos(rad);
-  const ry = cy + arm * Math.sin(rad);
-  const pan = (x: number, y: number) => (
-    <g>
-      <line x1={x} y1={y} x2={x - 130} y2={y + 220} stroke={C.teal} strokeWidth={2} />
-      <line x1={x} y1={y} x2={x + 130} y2={y + 220} stroke={C.teal} strokeWidth={2} />
-      <path d={`M${x - 160} ${y + 220} Q${x} ${y + 290} ${x + 160} ${y + 220}`} fill="none" stroke={C.teal} strokeWidth={4} />
-    </g>
-  );
-  const big = 60 + rightBlock * 170;
-  return (
-    <svg width={W} height={H} style={{ position: "absolute" }}>
-      <g style={{ filter: `drop-shadow(0 0 8px ${C.teal})` }}>
-        <line x1={cx} y1={cy} x2={cx} y2={900} stroke={C.teal} strokeWidth={6} />
-        <polygon points={`${cx - 120},905 ${cx + 120},905 ${cx},860`} fill="none" stroke={C.teal} strokeWidth={4} />
-        <line x1={lx} y1={ly} x2={rx} y2={ry} stroke={C.teal} strokeWidth={8} />
-        <circle cx={cx} cy={cy} r={14} fill={C.teal} />
-        {pan(lx, ly)}
-        {pan(rx, ry)}
-      </g>
-      <rect x={lx - 40} y={ly + 175} width={80} height={60} fill={C.white} opacity={0.9} />
-      <text x={lx} y={ly + 340} fill={C.white} fontFamily={CN} fontSize={40} textAnchor="middle">
-        {leftLabel}
-      </text>
-      {rightBlock > 0 ? (
-        <>
-          <rect
-            x={rx - big / 2}
-            y={ry + 235 - big}
-            width={big}
-            height={big}
-            fill={C.red}
-            style={{ filter: `drop-shadow(0 0 30px ${C.red})` }}
-          />
-          <text x={rx} y={ry + 340} fill={C.red} fontFamily={CN} fontSize={40} textAnchor="middle">
-            {rightLabel}
-          </text>
-        </>
-      ) : null}
     </svg>
   );
 };
@@ -408,7 +316,7 @@ export const S01: React.FC = () => {
     <AbsoluteFill style={{ background: C.char }}>
       <AbsoluteFill style={{ opacity: cityIn, scale: String(ip(t, [2.8, 6], [1.08, 1.0])) }}>
         <AbsoluteFill style={{ background: `linear-gradient(${C.bg}, #04060A)` }} />
-        <Skyline seed="london" baseY={H + 40} />
+        <SkylineDetailed seed="london" t={t} baseY={H + 40} />
         <Rain count={160} opacity={0.4} speed={0.35} />
       </AbsoluteFill>
       <Center>
@@ -777,7 +685,7 @@ export const S10: React.FC = () => {
   return (
     <AbsoluteFill style={{ background: `linear-gradient(#060A14, ${C.bg})` }}>
       <AbsoluteFill style={{ scale: String(ip(t, [0, 9], [1.12, 1])) }}>
-        <Skyline seed="nyc" baseY={H + 120} tint="#5FA8FF" />
+        <SkylineDetailed seed="nyc" t={t} baseY={H + 120} tint="#5FA8FF" />
       </AbsoluteFill>
       <AbsoluteFill style={{ background: "linear-gradient(90deg, rgba(5,7,12,0.85), transparent 70%)" }} />
       <div style={{ position: "absolute", left: 110, top: 100, fontFamily: MONO, fontSize: 36, letterSpacing: 10, color: C.teal, opacity: ip(t, [0.2, 0.8], [0, 1]) }}>
@@ -819,21 +727,7 @@ export const S12: React.FC = () => {
       </AbsoluteFill>
       {coin ? (
         <Center>
-          <svg width={500} height={500}>
-            <ellipse
-              cx={250}
-              cy={250}
-              rx={Math.abs(Math.cos((t - 6) * 2.4)) * 180 + 6}
-              ry={180}
-              fill="#1A2234"
-              stroke="#E9D9A6"
-              strokeWidth={8}
-              style={{ filter: "drop-shadow(0 0 20px rgba(233,217,166,0.5))" }}
-            />
-            <text x={250} y={300} textAnchor="middle" fill="#E9D9A6" fontFamily={SERIF} fontSize={150} opacity={Math.abs(Math.cos((t - 6) * 2.4))}>
-              £
-            </text>
-          </svg>
+          <Coin angle={(t - 6) * 2.4} />
         </Center>
       ) : null}
     </AbsoluteFill>
@@ -874,7 +768,7 @@ export const S13: React.FC = () => {
             style={{
               fontFamily: SERIF,
               fontWeight: 900,
-              fontSize: 150,
+              fontSize: 116,
               color: C.white,
               letterSpacing: 4,
               scale: String(ip(t, [6.5, 9], [1.04, 1])),
@@ -1056,14 +950,9 @@ export const S18: React.FC = () => {
       ) : null}
       {v === 3 ? (
         <Center>
-          <svg width={600} height={600} style={{ scale: String(slam(t, beat * 0.5, 1.15)) }}>
-            <rect x={150} y={60} width={300} height={480} rx={40} fill="none" stroke={C.white} strokeWidth={10} />
-            <line x1={150} y1={150} x2={450} y2={150} stroke={C.white} strokeWidth={6} />
-            <line x1={150} y1={450} x2={450} y2={450} stroke={C.white} strokeWidth={6} />
-            <text x={300} y={330} textAnchor="middle" fill={C.red} fontFamily={MONO} fontSize={72}>
-              ☎
-            </text>
-          </svg>
+          <div style={{ scale: String(slam(t, beat * 0.5, 1.15)), translate: `0px ${ip(t - beat * 0.5, [0, 0.12], [-80, 0])}px` }}>
+            <Handset />
+          </div>
         </Center>
       ) : null}
     </AbsoluteFill>
@@ -1200,25 +1089,7 @@ export const S22: React.FC = () => {
         </Center>
       ) : (
         <Center>
-          <svg width={620} height={620}>
-            <circle cx={310} cy={310} r={260} fill="none" stroke={C.white} strokeWidth={6} />
-            {new Array(6).fill(0).map((_, i) => {
-              const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
-              const lit = Math.floor((t - 7.0) / 0.5) % 6 === i;
-              return (
-                <circle
-                  key={i}
-                  cx={310 + Math.cos(a) * 160}
-                  cy={310 + Math.sin(a) * 160}
-                  r={62}
-                  fill="none"
-                  stroke={lit ? C.red : C.white}
-                  strokeWidth={lit ? 10 : 5}
-                />
-              );
-            })}
-            <circle cx={310} cy={310} r={26} fill={C.white} />
-          </svg>
+          <Cylinder lit={Math.floor((t - 7.0) / 0.5) % 6} />
           <div style={{ fontFamily: MONO, fontSize: 50, color: C.red, letterSpacing: 14, marginTop: 10 }}>EMPTY</div>
         </Center>
       )}
@@ -1363,6 +1234,22 @@ export const S25: React.FC = () => {
   return (
     <AbsoluteFill style={{ background: C.char }}>
       <svg width={W} height={H} style={{ position: "absolute" }}>
+        <defs>
+          <linearGradient id="s25-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={C.teal} stopOpacity={0.3} />
+            <stop offset="1" stopColor={C.teal} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <YAxis x={L - 20} top={top} bottom={bottom} lo={2.3} hi={3.0} step={0.1} />
+        {new Array(8).fill(0).map((_, i) => (
+          <line key={i} x1={L} x2={R} y1={top + i * ((bottom - top) / 7)} y2={top + i * ((bottom - top) / 7)} stroke={C.white} strokeOpacity={0.05} />
+        ))}
+        {visible.length > 1 ? (
+          <polygon
+            points={`${L},${bottom} ${poly} ${L + visible[visible.length - 1][0] * (R - L)},${bottom}`}
+            fill="url(#s25-area)"
+          />
+        ) : null}
         <line x1={L} x2={R} y1={y(2.778)} y2={y(2.778)} stroke={C.red} strokeDasharray="10 10" strokeOpacity={0.6} strokeWidth={3} />
         <text x={R - 120} y={y(2.778) - 16} fill={C.red} fontFamily={MONO} fontSize={30} opacity={0.7}>
           2.778
@@ -1440,7 +1327,7 @@ export const S27: React.FC = () => {
     <AbsoluteFill style={{ background: "#03050A" }}>
       <AbsoluteFill style={{ scale: String(ip(t, [0, 10], [1.25, 1.0])), opacity: ip(t, [0, 1], [0, 0.55]) * fadeAll }}>
         <AbsoluteFill style={{ background: `linear-gradient(#03050A, ${C.bg})` }} />
-        <Skyline seed="london-end" baseY={H + 60} />
+        <SkylineDetailed seed="london-end" t={t} baseY={H + 60} />
         <Rain count={220} opacity={0.35} speed={0.25} />
       </AbsoluteFill>
       <AbsoluteFill style={{ background: "rgba(3,5,10,0.45)" }} />

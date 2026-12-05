@@ -19,9 +19,9 @@ export const C = {
   redGlow: "rgba(229,23,63,0.6)",
 };
 
-export const CN = '"WenQuanYi Zen Hei", "Noto Sans CJK SC", sans-serif';
-export const MONO = '"Plex", "DejaVu Sans Mono", monospace';
-export const SERIF = '"Playfair", Georgia, serif';
+export const CN = '"NotoSerifSC", "WenQuanYi Zen Hei", serif';
+export const MONO = '"JBMono", "NotoSerifSC", monospace';
+export const SERIF = '"Cinzel", Georgia, serif';
 
 export const W = 1920;
 export const H = 1080;

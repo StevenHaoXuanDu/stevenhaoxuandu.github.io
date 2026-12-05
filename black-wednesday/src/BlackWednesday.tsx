@@ -161,7 +161,7 @@ const Captions: React.FC = () => {
 };
 
 /** Film grain + scanlines + vignette, with extra VHS wobble on glitch hits. */
-const Film: React.FC = () => {
+const Film: React.FC<{ credit: string }> = ({ credit }) => {
   const frame = useCurrentFrame();
   const t = useGlobalT();
   const seed = frame % 12;
@@ -204,13 +204,15 @@ const Film: React.FC = () => {
           opacity: ip(t, [235.5, 236.5], [0, 1]),
         }}
       >
-        用 Remotion 制作 · MADE WITH REMOTION
+        {credit}
       </div>
     </AbsoluteFill>
   );
 };
 
-export const BlackWednesday: React.FC = () => {
+export type Props = { credit: string };
+
+export const BlackWednesday: React.FC<Props> = ({ credit }) => {
   const { fps } = useVideoConfig();
   return (
     <AbsoluteFill style={{ background: C.char }}>
@@ -232,7 +234,7 @@ export const BlackWednesday: React.FC = () => {
       <Hud />
       <Captions />
       <Flash />
-      <Film />
+      <Film credit={credit} />
       <Audio src={staticFile("soundtrack.wav")} />
     </AbsoluteFill>
   );

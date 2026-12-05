@@ -189,6 +189,23 @@ const Film: React.FC = () => {
       <AbsoluteFill style={{ background: "rgba(11,20,38,0.12)", mixBlendMode: "multiply" }} />
       {/* end card fade */}
       <AbsoluteFill style={{ background: "#000", opacity: ip(t, [239.3, 240], [0, 1]) }} />
+      {/* credit */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 100,
+          textAlign: "center",
+          fontFamily: MONO,
+          fontSize: 28,
+          letterSpacing: 8,
+          color: C.dim,
+          opacity: ip(t, [235.5, 236.5], [0, 1]),
+        }}
+      >
+        用 Remotion 制作 · MADE WITH REMOTION
+      </div>
     </AbsoluteFill>
   );
 };

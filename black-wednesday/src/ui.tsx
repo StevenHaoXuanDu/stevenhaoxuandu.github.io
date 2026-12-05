@@ -29,10 +29,21 @@ export const H = 1080;
 const CL = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 
 /** Local time in seconds inside the current Sequence. */
-export const useT = () => {
+/** Maps real local seconds (inside a shot) to the shot's authored seconds. */
+export const WarpContext = React.createContext<((t: number) => number) | null>(null);
+
+/** Real local time in seconds inside the current Sequence (use for beat-locked logic). */
+export const useRealT = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   return frame / fps;
+};
+
+/** Authored local time: real time passed through the shot's warp so key moments hit bar lines. */
+export const useT = () => {
+  const real = useRealT();
+  const warp = React.useContext(WarpContext);
+  return warp ? warp(real) : real;
 };
 
 export const ip = (

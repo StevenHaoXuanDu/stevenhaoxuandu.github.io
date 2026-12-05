@@ -21,8 +21,10 @@ import {
   rnd,
   slam,
   typed,
+  useRealT,
   useT,
 } from "./ui";
+import { BAR, BEAT } from "./data";
 import { Coin, Cylinder, Facade, Handset, Lock, Scale, SkylineDetailed, YAxis } from "./models";
 
 /* ------------------------------------------------------------------ */
@@ -870,14 +872,15 @@ export const S15: React.FC = () => {
 
 export const S16: React.FC = () => {
   const t = useT();
-  const beat = Math.floor(t / 0.5);
+  const rt = useRealT();
+  const beat = Math.floor(rt / BEAT);
   const variant = beat % 3;
   return (
     <AbsoluteFill style={{ background: C.char }}>
       <Center>
-        {variant === 0 ? <BigNum text="BUY £" color={C.teal} size={220} scale={slam(t, beat * 0.5, 1.12)} /> : null}
+        {variant === 0 ? <BigNum text="BUY £" color={C.teal} size={220} scale={slam(rt, beat * BEAT, 1.12)} /> : null}
         {variant === 1 ? (
-          <div style={{ fontFamily: CN, fontSize: 300, color: C.teal, scale: String(slam(t, beat * 0.5, 1.15)), textShadow: `0 0 40px ${C.teal}` }}>买</div>
+          <div style={{ fontFamily: CN, fontSize: 300, color: C.teal, scale: String(slam(rt, beat * BEAT, 1.15)), textShadow: `0 0 40px ${C.teal}` }}>买</div>
         ) : null}
         {variant === 2 ? (
           <div style={{ fontFamily: MONO, fontSize: 70, color: C.white, letterSpacing: 6 }}>
@@ -922,35 +925,35 @@ export const S17: React.FC = () => {
 };
 
 export const S18: React.FC = () => {
-  const t = useT();
-  const beat = Math.floor(t / 0.5);
+  const rt = useRealT();
+  const beat = Math.floor(rt / BEAT);
   const v = beat % 4;
   return (
     <AbsoluteFill style={{ background: C.char }}>
       {beat === 0 || v === 0 ? (
         <AbsoluteFill>
           <div style={{ position: "absolute", left: 0, right: 0, top: 536, height: 12, background: C.red, boxShadow: `0 0 50px ${C.red}` }} />
-          <Crack x={960} y={542} grow={ip(t - beat * 0.5, [0, 0.25], [0.2, 1.4], outExpo)} seed={`c${beat}`} />
+          <Crack x={960} y={542} grow={ip(rt - beat * BEAT, [0, 0.25], [0.2, 1.4], outExpo)} seed={`c${beat}`} />
           <Center style={{ translate: "0px -200px" }}>
-            <BigNum text="2.778" color={C.red} size={200} scale={slam(t, beat * 0.5, 1.4)} />
+            <BigNum text="2.778" color={C.red} size={200} scale={slam(rt, beat * BEAT, 1.4)} />
           </Center>
         </AbsoluteFill>
       ) : null}
       {v === 1 ? (
         <Center>
-          <div style={{ fontFamily: CN, fontSize: 280, color: C.white, scale: String(slam(t, beat * 0.5, 1.2)) }}>触线</div>
+          <div style={{ fontFamily: CN, fontSize: 280, color: C.white, scale: String(slam(rt, beat * BEAT, 1.2)) }}>触线</div>
         </Center>
       ) : null}
       {v === 2 ? (
         <Center>
           <Aberr amount={8}>
-            <BigNum text="SELL GBP" color={C.red} size={230} scale={slam(t, beat * 0.5, 1.2)} />
+            <BigNum text="SELL GBP" color={C.red} size={230} scale={slam(rt, beat * BEAT, 1.2)} />
           </Aberr>
         </Center>
       ) : null}
       {v === 3 ? (
         <Center>
-          <div style={{ scale: String(slam(t, beat * 0.5, 1.15)), translate: `0px ${ip(t - beat * 0.5, [0, 0.12], [-80, 0])}px` }}>
+          <div style={{ scale: String(slam(rt, beat * BEAT, 1.15)), translate: `0px ${ip(rt - beat * BEAT, [0, 0.12], [-80, 0])}px` }}>
             <Handset />
           </div>
         </Center>
@@ -1070,7 +1073,8 @@ export const S21: React.FC = () => {
 
 export const S22: React.FC = () => {
   const t = useT();
-  const beat = Math.floor(t / 0.5);
+  const rt = useRealT();
+  const beat = Math.floor(rt / BEAT);
   const cities = [
     ["LONDON", "14:30"],
     ["NEW YORK", "09:30"],
@@ -1084,12 +1088,12 @@ export const S22: React.FC = () => {
       {!chambers ? (
         <Center>
           <div style={{ fontFamily: MONO, fontSize: 40, color: C.teal, letterSpacing: 12 }}>{time} LOCAL</div>
-          <div style={{ fontFamily: MONO, fontWeight: 600, fontSize: 200, color: C.white, scale: String(slam(t, beat * 0.5, 1.15)) }}>{city}</div>
+          <div style={{ fontFamily: MONO, fontWeight: 600, fontSize: 200, color: C.white, scale: String(slam(rt, beat * BEAT, 1.15)) }}>{city}</div>
           <div style={{ fontFamily: MONO, fontSize: 60, color: C.red, letterSpacing: 10 }}>SELL £ ▼</div>
         </Center>
       ) : (
         <Center>
-          <Cylinder lit={Math.floor((t - 7.0) / 0.5) % 6} />
+          <Cylinder lit={Math.floor((rt - 2 * BAR) / BEAT) % 6} />
           <div style={{ fontFamily: MONO, fontSize: 50, color: C.red, letterSpacing: 14, marginTop: 10 }}>EMPTY</div>
         </Center>
       )}
@@ -1100,7 +1104,8 @@ export const S22: React.FC = () => {
 
 export const S23: React.FC = () => {
   const t = useT();
-  const beat = Math.floor(t / 0.5);
+  const rt = useRealT();
+  const beat = Math.floor(rt / BEAT);
   const shatter = t >= 8.0;
   const p = ip(t, [8.0, 11.5], [0, 1], outExpo);
   return (
@@ -1109,10 +1114,10 @@ export const S23: React.FC = () => {
         <>
           <Center>
             {beat % 2 === 0 ? (
-              <div style={{ fontFamily: CN, fontSize: 340, color: C.red, scale: String(slam(t, beat * 0.5, 1.25)), textShadow: `0 0 50px ${C.red}` }}>卖</div>
+              <div style={{ fontFamily: CN, fontSize: 340, color: C.red, scale: String(slam(rt, beat * BEAT, 1.25)), textShadow: `0 0 50px ${C.red}` }}>卖</div>
             ) : (
               <Aberr amount={10}>
-                <BigNum text="SELL" color={C.white} size={300} scale={slam(t, beat * 0.5, 1.25)} />
+                <BigNum text="SELL" color={C.white} size={300} scale={slam(rt, beat * BEAT, 1.25)} />
               </Aberr>
             )}
           </Center>

@@ -27,6 +27,7 @@ import {
 import { BAR, BEAT } from "./data";
 import { BrandenburgGate, Coin, Cylinder, Door10, Facade, Globe, Handset, Lock, Scale, SkylineDetailed, YAxis } from "./models";
 import { Box3D, Floor3D, GOLD, Glass, Tilt, extrude } from "./three";
+import { CandleSVG, genCandles } from "./charts";
 
 /* ------------------------------------------------------------------ */
 /* Shared pieces                                                       */
@@ -209,8 +210,10 @@ const MiniChart: React.FC<{ t: number; w?: number; h?: number }> = ({ t, w = 640
           <stop offset="1" stopColor={C.teal} stopOpacity={0} />
         </linearGradient>
       </defs>
-      <polygon points={`0,${h} ${pts.join(" ")} ${w},${h}`} fill="url(#mc-area)" />
-      <polyline points={pts.join(" ")} fill="none" stroke={C.teal} strokeWidth={4} style={{ filter: `drop-shadow(0 0 8px ${C.teal})` }} />
+      <polygon points={`0,${h} ${pts.join(" ")} ${w},${h}`} fill="url(#mc-area)" opacity={0.35} />
+      <g transform="translate(0,20)">
+        <CandleSVG data={genCandles("mini", 34, 2.95, 2.795, 0.011, { curve: 0.1 })} shown={ip(t, [3.8, 6.8], [4, 34])} w={w} h={h - 40} lo={2.7} hi={3.2} ma={5} />
+      </g>
       <text x={w - 140} y={yFloor + 44} fill={C.red} fontFamily={MONO} fontSize={32}>
         2.778
       </text>
@@ -611,6 +614,26 @@ export const S05: React.FC = () => {
       <Center style={{ translate: "0px -70px" }}>
         <Lock closed={closed} />
       </Center>
+      {t < 3.4
+        ? (() => {
+            const back = Math.floor(ip(t, [0.25, 2.3], [0, 23], (u) => u * u * (3 - 2 * u)));
+            const mi = 9 - back;
+            const yr = 1992 + Math.floor((mi - 1) / 12);
+            const mo = ((((mi - 1) % 12) + 12) % 12) + 1;
+            const done = back >= 23;
+            return (
+              <div style={{ position: "absolute", left: 120, top: 380, fontFamily: MONO, opacity: ip(t, [0, 0.2, 2.9, 3.3], [0, 1, 1, 0]) }}>
+                <div style={{ fontSize: 26, letterSpacing: 8, color: done ? C.white : C.teal, opacity: done ? 1 : Math.floor(t * 6) % 2 ? 0.4 : 1 }}>{done ? "■ 1990" : "◀◀ REWIND"}</div>
+                <div style={{ fontSize: 120, fontWeight: 700, color: C.white, textShadow: extrude(C.teal, 8), marginTop: 6 }}>
+                  {yr}.{String(mo).padStart(2, "0")}
+                </div>
+                <div style={{ width: 430, height: 4, background: "rgba(221,230,238,0.15)", marginTop: 16 }}>
+                  <div style={{ width: `${(back / 23) * 100}%`, height: "100%", background: C.teal, boxShadow: `0 0 12px ${C.teal}` }} />
+                </div>
+              </div>
+            );
+          })()
+        : null}
       <div
         style={{
           position: "absolute",
@@ -1197,27 +1220,17 @@ export const S17: React.FC = () => {
   return (
     <AbsoluteFill style={{ background: black ? "#000" : C.char }}>
       {!black ? (
-        <svg width={W} height={H} style={{ position: "absolute" }}>
-          <defs>
-            <linearGradient id="s17-a" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor={C.red} stopOpacity={0.22} />
-              <stop offset="1" stopColor={C.red} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          {(() => {
-            const n = Math.floor(ip(t, [0, 5.5], [2, 90]));
-            const pts = new Array(n).fill(0).map((_, i) => {
-              const u = i / 89;
-              const yv = 380 + u * 360 + Math.sin(i * 0.9) * 18 + (rnd(`s17${i}`) - 0.5) * 24;
-              return `${80 + u * 1760},${Math.min(752, yv)}`;
-            });
-            return (
-              <>
-                <polygon points={`80,1080 ${pts.join(" ")} ${80 + ((n - 1) / 89) * 1760},1080`} fill="url(#s17-a)" />
-                <polyline points={pts.join(" ")} fill="none" stroke={C.red} strokeWidth={3} strokeOpacity={0.7} />
-              </>
-            );
-          })()}
+        <svg width={1760} height={560} style={{ position: "absolute", left: 80, top: 421, opacity: 0.5, overflow: "visible" }}>
+          <CandleSVG
+            data={genCandles("s17", 40, 2.803, 2.7786, 0.0022, { pin: 2.778, ramp: 1.6, curve: 0.5 })}
+            shown={ip(t, [0, 5.4], [3, 40])}
+            w={1760}
+            h={560}
+            lo={2.772}
+            hi={2.81}
+            volH={110}
+            ma={5}
+          />
         </svg>
       ) : null}
       {!black ? (
@@ -1463,6 +1476,19 @@ export const S23: React.FC = () => {
     <AbsoluteFill style={{ background: C.char }}>
       {!shatter ? (
         <>
+          <svg width={1700} height={720} style={{ position: "absolute", left: 110, top: 130, opacity: 0.45, overflow: "visible" }}>
+            <line x1={0} x2={1700} y1={402 - ((2.778 - 2.7745) / 0.0115) * 402} y2={402 - ((2.778 - 2.7745) / 0.0115) * 402} stroke={C.red} strokeWidth={3} strokeDasharray="12 8" />
+            <CandleSVG
+              data={genCandles("s23", 12, 2.7802, 2.7786, 0.0016, { pin: 2.778, ramp: 3 })}
+              shown={Math.min(12, beat + 1)}
+              w={1700}
+              h={720}
+              lo={2.7745}
+              hi={2.786}
+              volH={300}
+              pop={Math.exp(-(rt - beat * BEAT) * 10)}
+            />
+          </svg>
           <Center>
             {beat % 2 === 0 ? (
               <div style={{ fontFamily: CN, fontSize: 340, color: C.red, scale: String(slam(rt, beat * BEAT, 1.25)), textShadow: `0 0 50px ${C.red}` }}>卖</div>
@@ -1562,6 +1588,27 @@ export const S24: React.FC = () => {
           ))}
         </div>
       </AbsoluteFill>
+      <AbsoluteFill style={{ background: "linear-gradient(to top, rgba(70,110,150,0.32) 0%, rgba(70,110,150,0.12) 18%, transparent 30%)" }} />
+      <svg width={W} height={H} style={{ position: "absolute" }}>
+        {new Array(16).fill(0).map((_, i) => {
+          const x = 40 + i * 122 + (rnd(`pc${i}`) - 0.5) * 40;
+          const y = 915 + rnd(`py${i}`) * 50;
+          const fi = flashes.findIndex((f) => t >= f && t < f + 0.25);
+          const mine = fi >= 0 && (fi * 7) % 16 === i;
+          const glow = mine ? ip(t, [flashes[fi], flashes[fi] + 0.04, flashes[fi] + 0.25], [0, 1, 0]) : 0;
+          const camX = x + (rnd(`cx${i}`) - 0.5) * 30;
+          const camY = y - 70 - rnd(`cy${i}`) * 30;
+          return (
+            <g key={i}>
+              <ellipse cx={x} cy={y + 120} rx={78} ry={90} fill="#04060A" stroke="rgba(140,180,210,0.35)" strokeWidth={2} />
+              <circle cx={x} cy={y} r={44} fill="#04060A" stroke="rgba(140,180,210,0.4)" strokeWidth={2} />
+              <rect x={camX - 34} y={camY - 22} width={68} height={44} rx={6} fill="#0A0E15" stroke="rgba(120,160,190,0.3)" strokeWidth={2} />
+              <rect x={camX - 12} y={camY - 40} width={24} height={18} fill="#0A0E15" stroke="rgba(120,160,190,0.3)" strokeWidth={2} />
+              {glow > 0 ? <circle cx={camX} cy={camY - 32} r={20 + glow * 90} fill="#fff" opacity={glow * 0.9} style={{ filter: "blur(6px)" }} /> : null}
+            </g>
+          );
+        })}
+      </svg>
       <AbsoluteFill style={{ background: "#fff", opacity: fl * 0.75 }} />
     </AbsoluteFill>
   );
@@ -1630,6 +1677,17 @@ export const S25: React.FC = () => {
             </text>
           </g>
         ))}
+        <g opacity={ip(t, [4.5, 4.9], [0, 1])}>
+          <line x1={1820} x2={1820} y1={y(2.778)} y2={y(2.41)} stroke={C.red} strokeWidth={4} />
+          <line x1={1800} x2={1840} y1={y(2.778)} y2={y(2.778)} stroke={C.red} strokeWidth={4} />
+          <line x1={1800} x2={1840} y1={y(2.41)} y2={y(2.41)} stroke={C.red} strokeWidth={4} />
+          <text x={1790} y={(y(2.778) + y(2.41)) / 2 + 10} textAnchor="end" fill={C.red} fontFamily={MONO} fontWeight={700} fontSize={84} style={{ filter: `drop-shadow(0 0 16px ${C.redGlow})` }}>
+            −13%
+          </text>
+          <text x={1790} y={(y(2.778) + y(2.41)) / 2 + 46} textAnchor="end" fill={C.dim} fontFamily={MONO} fontSize={22} letterSpacing={4}>
+            VS ERM FLOOR
+          </text>
+        </g>
         <text x={L} y={bottom + 70} fill={C.dim} fontFamily={MONO} fontSize={28}>
           SEP 1992
         </text>
@@ -1728,6 +1786,27 @@ export const S27: React.FC = () => {
       <AbsoluteFill style={{ scale: String(ip(t, [0, 9], [1.25, 1.0])), opacity: ip(t, [0, 1], [0, 0.55]) * fadeAll }}>
         <AbsoluteFill style={{ background: `linear-gradient(#03050A, ${C.bg})` }} />
         <SkylineDetailed seed="london-end" t={t} baseY={H + 60} />
+        <svg width={W} height={H} style={{ position: "absolute" }}>
+          {new Array(14).fill(0).map((_, i) => {
+            const y0 = 120 + i * 62 + (rnd(`fy${i}`) - 0.5) * 40;
+            const a = 80 + rnd(`fa${i}`) * 160;
+            const sp = 260 + rnd(`fs${i}`) * 260;
+            const col = i % 5 === 2 ? C.red : C.teal;
+            return (
+              <path
+                key={i}
+                d={`M -100 ${y0} C 500 ${y0 + a}, 1300 ${y0 - a}, 2020 ${y0 + a * 0.4}`}
+                fill="none"
+                stroke={col}
+                strokeWidth={3}
+                strokeOpacity={0.9}
+                strokeDasharray="160 520"
+                strokeDashoffset={-t * sp - rnd(`fo${i}`) * 680}
+                style={{ filter: `drop-shadow(0 0 6px ${col})` }}
+              />
+            );
+          })}
+        </svg>
         <Rain count={220} opacity={0.35} speed={0.25} />
       </AbsoluteFill>
       <AbsoluteFill style={{ background: "rgba(3,5,10,0.45)" }} />

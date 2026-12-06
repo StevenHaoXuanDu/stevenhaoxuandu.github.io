@@ -179,11 +179,6 @@ const Hud: React.FC = () => {
   const blink = c.sinceBeat < 0.12 && (period <= 1 || c.beatIdx % period === 0);
   const fadeIn = ip(t, [bar(20), bar(20) + 0.6], [0, 1]);
   const color = danger ? C.red : C.teal;
-  const pts = new Array(40).fill(0).map((_, i) => {
-    const tt = t - (39 - i) * 0.25;
-    const v = rateAt(tt) + (Math.sin(tt * 7.3) + Math.sin(tt * 3.1)) * 0.0015;
-    return `${i * 7},${Math.max(0, Math.min(44, 40 - ((v - 2.76) / 0.16) * 40))}`;
-  });
   const floorY = 40 - ((2.778 - 2.76) / 0.16) * 40;
   return (
     <div
@@ -210,7 +205,23 @@ const Hud: React.FC = () => {
         <div style={{ fontSize: 56, fontWeight: 700, color: danger ? C.red : C.white }}>{r.toFixed(3)}</div>
         <svg width={120} height={44} viewBox="0 0 280 44" preserveAspectRatio="none">
           <line x1={0} x2={280} y1={floorY} y2={floorY} stroke={C.red} strokeDasharray="6 6" strokeWidth={2} />
-          <polyline points={pts.join(" ")} fill="none" stroke={color} strokeWidth={3} />
+          {new Array(10).fill(0).map((_, k) => {
+            const val = (tt: number) => rateAt(tt) + (Math.sin(tt * 7.3) + Math.sin(tt * 3.1)) * 0.0015;
+            const t1 = t - (10 - k) * 0.5;
+            const o = val(t1);
+            const cc = val(t1 + 0.5);
+            const hh = Math.max(o, cc) + 0.0012 + 0.001 * Math.abs(Math.sin(k * 3.7 + Math.floor(t1 * 2)));
+            const ll = Math.min(o, cc) - 0.0012 - 0.001 * Math.abs(Math.cos(k * 2.3 + Math.floor(t1 * 2)));
+            const Y = (v: number) => Math.max(0, Math.min(44, 40 - ((v - 2.76) / 0.16) * 40));
+            const col = cc >= o ? C.teal : C.red;
+            const x = k * 28 + 4;
+            return (
+              <g key={k}>
+                <line x1={x + 10} x2={x + 10} y1={Y(hh)} y2={Y(ll)} stroke={col} strokeWidth={3} />
+                <rect x={x} y={Math.min(Y(o), Y(cc))} width={20} height={Math.max(3, Math.abs(Y(o) - Y(cc)))} fill={col} />
+              </g>
+            );
+          })}
         </svg>
       </div>
       <div style={{ height: 4, marginTop: 4, background: "rgba(221,230,238,0.12)", position: "relative" }}>

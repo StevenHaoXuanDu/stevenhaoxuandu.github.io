@@ -25,7 +25,8 @@ import {
   useT,
 } from "./ui";
 import { BAR, BEAT } from "./data";
-import { Coin, Cylinder, Facade, Handset, Lock, Scale, SkylineDetailed, YAxis } from "./models";
+import { BrandenburgGate, Coin, Cylinder, Door10, Facade, Globe, Handset, Lock, Scale, SkylineDetailed, YAxis } from "./models";
+import { Box3D, Floor3D, GOLD, Glass, Tilt, extrude } from "./three";
 
 /* ------------------------------------------------------------------ */
 /* Shared pieces                                                       */
@@ -63,7 +64,8 @@ const Cage: React.FC<{
   tLower: number;
   tEmph: number;
   bars?: number; // 0..1 vertical cage bars
-}> = ({ tCenter, tUpper, tLower, tEmph, bars = 0 }) => {
+  trace?: [number, number]; // authored start/end of a live price trace inside the band
+}> = ({ tCenter, tUpper, tLower, tEmph, bars = 0, trace }) => {
   const t = useT();
   const L = 220;
   const R = 1600;
@@ -93,8 +95,20 @@ const Cage: React.FC<{
       </g>
     );
   };
+  // live price trace: wanders around the centre, then sags toward the floor
+  const price = (u: number) => 2.95 + 0.045 * Math.sin(u * 9) * (1 - u) - 0.11 * u * u + 0.006 * Math.sin(u * 53) + 0.004 * Math.sin(u * 97);
+  const tu = trace ? ip(t, trace, [0, 1]) : 0;
+  const tracePts: string[] = [];
+  if (trace) for (let i = 0; i <= 120 * tu; i++) tracePts.push(`${L + (i / 120) * (R - L)},${y(price(i / 120))}`);
+  const head = trace ? { x: L + tu * (R - L), r: price(tu) } : null;
+  const tag = (r: number, label: string, color: string, t0: number) => (
+    <text x={L + 24} y={y(r) - 16} fill={color} fontFamily={CN} fontSize={28} letterSpacing={3} opacity={draw(t0) * 0.9}>
+      {label}
+    </text>
+  );
   return (
-    <svg width={W} height={H} style={{ position: "absolute" }}>
+    <Tilt rx={9} ry={-7 + Math.sin(t * 0.25) * 2.5} z={-40}>
+    <svg width={W} height={H} style={{ position: "absolute", overflow: "visible" }}>
       <YAxis x={L - 20} top={top} bottom={bottom} lo={2.6} hi={3.3} step={0.1} opacity={draw(tCenter)} />
       <defs>
         <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
@@ -138,7 +152,32 @@ const Cage: React.FC<{
           生死线
         </text>
       ) : null}
+      {tag(3.132, "上限 CEILING  +6%", C.red, tUpper)}
+      {tag(2.95, "中心汇率 CENTRAL", C.teal, tCenter)}
+      {tag(2.778, "下限 FLOOR  −6%", C.red, tLower)}
+      {/* ±6% bracket */}
+      <g opacity={draw(tLower)}>
+        <path d={`M${R + 175} ${y(3.132)} h14 V${y(2.778)} h-14`} fill="none" stroke={C.white} strokeOpacity={0.5} strokeWidth={2} />
+        <text x={R + 200} y={(y(3.132) + y(2.778)) / 2 + 10} fill={C.white} fontFamily={MONO} fontSize={28} opacity={0.7}>
+          ±6%
+        </text>
+      </g>
+      {tracePts.length > 1 ? (
+        <>
+          <polyline points={tracePts.join(" ")} fill="none" stroke={C.white} strokeWidth={3} strokeOpacity={0.9} style={{ filter: `drop-shadow(0 0 6px ${C.teal})` }} />
+          {head ? (
+            <g>
+              <circle cx={head.x} cy={y(head.r)} r={9} fill="#fff" style={{ filter: `drop-shadow(0 0 12px ${C.teal})` }} />
+              <rect x={head.x + 16} y={y(head.r) - 22} width={120} height={40} fill="rgba(10,13,18,0.85)" stroke={C.teal} strokeOpacity={0.6} />
+              <text x={head.x + 28} y={y(head.r) + 8} fill={C.white} fontFamily={MONO} fontSize={26}>
+                {head.r.toFixed(3)}
+              </text>
+            </g>
+          ) : null}
+        </>
+      ) : null}
     </svg>
+    </Tilt>
   );
 };
 
@@ -224,6 +263,9 @@ const OrderStorm: React.FC<{ t0: number; rate: number; label: string; color: str
       {new Array(n).fill(0).map((_, i) => {
         const x = 80 + rnd(`ox${label}${i}`) * 1500;
         const y = 80 + rnd(`oy${label}${i}`) * 760;
+        // spawn time of order i (inverse of the count formula above)
+        const spawn = (-1 + Math.sqrt(1 + (2.4 * (i + 1)) / rate)) / 1.2;
+        const age = Math.max(0, t - t0 - spawn);
         return (
           <div
             key={i}
@@ -231,6 +273,8 @@ const OrderStorm: React.FC<{ t0: number; rate: number; label: string; color: str
               position: "absolute",
               left: x,
               top: y,
+              scale: String(1 + 0.35 * Math.exp(-age * 16)),
+              opacity: Math.min(1, age * 14 + 0.15),
               width: 300,
               padding: "10px 16px",
               border: `2px solid ${color}`,
@@ -318,7 +362,37 @@ export const S01: React.FC = () => {
     <AbsoluteFill style={{ background: C.char }}>
       <AbsoluteFill style={{ opacity: cityIn, scale: String(ip(t, [2.8, 6], [1.08, 1.0])) }}>
         <AbsoluteFill style={{ background: `linear-gradient(${C.bg}, #04060A)` }} />
+        {[0, 1].map((k) => (
+          <div
+            key={k}
+            style={{
+              position: "absolute",
+              left: k ? 1320 : 520,
+              top: 980,
+              width: 90,
+              height: 1300,
+              transformOrigin: "50% 0%",
+              rotate: `${180 + (k ? -1 : 1) * (14 + Math.sin(t * 0.5 + k * 2) * 12)}deg`,
+              background: "linear-gradient(rgba(190,220,255,0.16), transparent 80%)",
+              filter: "blur(10px)",
+            }}
+          />
+        ))}
         <SkylineDetailed seed="london" t={t} baseY={H + 40} />
+        {[0, 1, 2].map((k) => (
+          <div
+            key={`fog${k}`}
+            style={{
+              position: "absolute",
+              left: -400 + ((t * (18 + k * 10) + k * 500) % 800) - 200,
+              top: 620 + k * 120,
+              width: 2600,
+              height: 220,
+              background: "radial-gradient(ellipse at center, rgba(150,175,205,0.10), transparent 70%)",
+              filter: "blur(8px)",
+            }}
+          />
+        ))}
         <Rain count={160} opacity={0.4} speed={0.35} />
       </AbsoluteFill>
       <Center>
@@ -509,11 +583,15 @@ export const S05: React.FC = () => {
 
 const Easing2 = (n: number) => 1 - Math.pow(1 - n, 3);
 
-export const S06: React.FC = () => (
-  <AbsoluteFill style={{ background: C.char }}>
-    <Cage tCenter={0.5} tUpper={3.0} tLower={4.0} tEmph={6.0} />
-  </AbsoluteFill>
-);
+export const S06: React.FC = () => {
+  const t = useT();
+  return (
+    <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 40%, #0F1D33 0%, ${C.char} 70%)` }}>
+      <Floor3D t={t} top={900} opacity={0.3} />
+      <Cage tCenter={0.5} tUpper={3.0} tLower={4.0} tEmph={6.0} trace={[1.0, 10]} />
+    </AbsoluteFill>
+  );
+};
 
 export const S07: React.FC = () => {
   const t = useT();
@@ -542,39 +620,71 @@ export const S07: React.FC = () => {
           </div>
         </AbsoluteFill>
       ) : (
-        <AbsoluteFill style={{ background: "#05070C" }}>
-          <svg width={W} height={H}>
-            {new Array(7).fill(0).map((_, k) => {
-              const cx = 300 + rnd(`fx${k}`) * 1320;
-              const cy = 180 + rnd(`fy${k}`) * 420;
-              const t0 = 5.0 + rnd(`ft${k}`) * 1.8;
-              const p = (t - t0) / 1.6;
+        <AbsoluteFill style={{ background: "linear-gradient(#04060C, #0B1426 70%, #120E10)" }}>
+          <svg width={W} height={H} style={{ position: "absolute" }}>
+            {new Array(14).fill(0).map((_, k) => {
+              const cx = k % 2 ? 1250 + rnd(`fx${k}`) * 520 : 150 + rnd(`fx${k}`) * 520;
+              const cy = 150 + rnd(`fy${k}`) * 260;
+              const t0 = 5.0 + rnd(`ft${k}`) * 2.6;
+              const p = (t - t0) / 1.5;
               if (p < 0 || p > 1) return null;
+              const palette = ["#FFD36B", "#E5173F", "#F4F7FA", "#2EC4C6"];
+              const col = palette[k % 4];
               return (
-                <g key={k} opacity={1 - p}>
-                  {new Array(26).fill(0).map((_, j) => {
-                    const a = (j / 26) * Math.PI * 2;
-                    const r = Math.sqrt(p) * 220;
+                <g key={k} opacity={1 - p * p}>
+                  {new Array(32).fill(0).map((_, j) => {
+                    const a = (j / 32) * Math.PI * 2;
+                    const r = Math.sqrt(p) * (170 + rnd(`fr${k}`) * 110);
+                    const r0 = Math.max(0, r - 26);
+                    const sag = p * p * 70;
                     return (
-                      <circle
+                      <line
                         key={j}
-                        cx={cx + Math.cos(a) * r}
-                        cy={cy + Math.sin(a) * r + p * p * 60}
-                        r={3.5}
-                        fill={j % 3 === 0 ? C.white : C.teal}
+                        x1={cx + Math.cos(a) * r0}
+                        y1={cy + Math.sin(a) * r0 + sag * 0.7}
+                        x2={cx + Math.cos(a) * r}
+                        y2={cy + Math.sin(a) * r + sag}
+                        stroke={col}
+                        strokeWidth={3}
+                        strokeLinecap="round"
                       />
                     );
                   })}
+                  <circle cx={cx} cy={cy} r={30 * (1 - p)} fill={col} opacity={0.35 * (1 - p)} />
                 </g>
               );
             })}
           </svg>
-          <Center>
+          <div style={{ position: "absolute", left: 310, top: 400, opacity: ip(t, [5.0, 5.6], [0, 1]), translate: `0px ${ip(t, [5.0, 6.2], [40, 0], outExpo)}px` }}>
+            <BrandenburgGate glow={0.8 + 0.4 * Math.sin(t * 3)} />
+          </div>
+          {/* crowd */}
+          <svg width={W} height={H} style={{ position: "absolute" }}>
+            {new Array(70).fill(0).map((_, i) => {
+              const x = (i / 70) * W + rnd(`cx${i}`) * 20;
+              const h = 60 + rnd(`ch${i}`) * 60;
+              const bob = Math.abs(Math.sin(t * 4 + rnd(`cb${i}`) * 6)) * 10;
+              const y = H - h + bob;
+              return (
+                <g key={i} fill="#030408">
+                  <circle cx={x} cy={y - 18} r={14} />
+                  <rect x={x - 22} y={y - 6} width={44} height={h + 10} rx={16} />
+                  {i % 9 === 0 ? <line x1={x + 14} y1={y} x2={x + 30} y2={y - 60 - bob} stroke="#030408" strokeWidth={8} strokeLinecap="round" /> : null}
+                </g>
+              );
+            })}
+          </svg>
+          <div style={{ position: "absolute", left: 0, right: 0, top: 120, textAlign: "center" }}>
             <Aberr amount={3}>
-              <div style={{ fontFamily: MONO, fontSize: 80, color: C.white, letterSpacing: 10 }}>03.10.1990</div>
+              <div style={{ fontFamily: MONO, fontSize: 72, color: C.white, letterSpacing: 12 }}>03.10.1990</div>
             </Aberr>
-            <div style={{ fontFamily: CN, fontSize: 64, color: C.teal, marginTop: 10 }}>两德统一</div>
-          </Center>
+            <div style={{ display: "flex", justifyContent: "center", margin: "12px 0" }}>
+              {["#111", "#E5173F", "#FFD36B"].map((c) => (
+                <div key={c} style={{ width: 90 * ip(t, [5.2, 5.8], [0, 1], outExpo), height: 6, background: c, boxShadow: c === "#111" ? "none" : `0 0 10px ${c}` }} />
+              ))}
+            </div>
+            <div style={{ fontFamily: CN, fontSize: 56, color: C.white, letterSpacing: 12, fontWeight: 900 }}>两德统一</div>
+          </div>
         </AbsoluteFill>
       )}
     </AbsoluteFill>
@@ -586,52 +696,71 @@ export const S08: React.FC = () => {
   const de = ip(t, [0.5, 3.5], [6.0, 8.75], outExpo);
   const ue = ip(t, [4.2, 7.0], [6.9, 10], outExpo);
   const house = ip(t, [4.6, 7.4], [0, 1], outExpo);
-  const panel = (children: React.ReactNode, title: string, sub: string, op: number) => (
-    <div style={{ flex: 1, padding: "120px 90px", opacity: op }}>
-      <div style={{ fontFamily: MONO, fontSize: 44, letterSpacing: 8, color: C.white }}>{title}</div>
-      <div style={{ fontFamily: CN, fontSize: 34, color: C.teal, marginBottom: 60 }}>{sub}</div>
-      {children}
-    </div>
-  );
+  const steps: [string, number][] = [
+    ["1990", 6.0],
+    ["91·2", 6.5],
+    ["91·8", 7.5],
+    ["91·12", 8.0],
+    ["92·7", 8.75],
+  ];
+  const rightIn = ip(t, [3.8, 4.6], [0, 1], outExpo);
+  const hp = new Array(13).fill(0).map((_, i) => {
+    const u = i / 12;
+    const v = 1 - u * 0.75 - Math.sin(u * 7) * 0.05;
+    return [40 + u * 620 * house, 40 + (1 - v) * 220] as [number, number];
+  });
   return (
-    <AbsoluteFill style={{ background: C.bg, flexDirection: "row" }}>
-      {panel(
-        <>
-          <div style={{ fontFamily: CN, fontSize: 36, color: C.dim }}>德国贴现率</div>
-          <div style={{ fontFamily: MONO, fontSize: 170, color: C.white }}>
-            {de.toFixed(2)}%<span style={{ color: C.teal }}> ↑</span>
+    <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 45%, #10203A 0%, ${C.bg} 75%)` }}>
+      <Floor3D t={t} top={860} opacity={0.3} />
+      <Tilt rx={5} ry={Math.sin(t * 0.2) * 2} z={-60}>
+        <Glass style={{ left: 110, top: 120, width: 820, height: 760, transformOrigin: "100% 50%", transform: "rotateY(12deg)", padding: "40px 50px", opacity: ip(t, [0, 0.6], [0, 1]) }}>
+          <div style={{ fontFamily: MONO, fontSize: 36, letterSpacing: 8, color: C.white }}>BUNDESBANK</div>
+          <div style={{ fontFamily: CN, fontSize: 30, color: C.teal, letterSpacing: 4 }}>德国央行 · 贴现率</div>
+          <div style={{ fontFamily: MONO, fontSize: 130, fontWeight: 700, color: C.white, textShadow: extrude(C.teal, 10), marginTop: 10 }}>
+            {de.toFixed(2)}%<span style={{ color: C.teal }}>↑</span>
           </div>
-          <div style={{ fontFamily: CN, fontSize: 40, color: C.white, marginTop: 30, opacity: ip(t, [2.5, 3.2], [0, 1]) }}>
+          <div style={{ position: "absolute", left: 60, right: 60, bottom: 110, height: 300, display: "flex", alignItems: "flex-end", justifyContent: "space-around", transformStyle: "preserve-3d", transform: "translateZ(90px) rotateX(10deg) rotateY(-14deg)" }}>
+            {steps.map(([lab, v], i) => {
+              const on = ip(de, [steps[i][1] - 0.4, steps[i][1]], [0, 1]);
+              const grow = i === 0 ? ip(t, [0.4, 0.9], [0, 1]) : on;
+              return (
+                <div key={lab} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, transformStyle: "preserve-3d" }}>
+                  <div style={{ fontFamily: MONO, fontSize: 24, color: C.white, opacity: grow }}>{v.toFixed(2)}</div>
+                  <Box3D w={80} h={Math.max(2, (v / 9) * 250 * grow)} d={80} col={C.teal} glow={i === steps.length - 1 && grow > 0.9} />
+                  <div style={{ fontFamily: MONO, fontSize: 20, color: C.dim }}>{lab}</div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ position: "absolute", left: 50, bottom: 40, fontFamily: CN, fontSize: 34, color: C.white, opacity: ip(t, [2.5, 3.2], [0, 1]) }}>
             马克：越来越硬
           </div>
-        </>,
-        "BUNDESBANK",
-        "德国央行",
-        ip(t, [0, 0.6], [0, 1]),
-      )}
-      <div style={{ width: 2, background: C.tealDim, margin: "120px 0 260px" }} />
-      {panel(
-        <>
-          <div style={{ fontFamily: CN, fontSize: 36, color: C.dim }}>失业率</div>
-          <div style={{ fontFamily: MONO, fontSize: 170, color: C.red }}>
-            ≈{ue.toFixed(1)}%<span> ↑</span>
-          </div>
-          <div style={{ fontFamily: CN, fontSize: 40, color: C.white, marginTop: 30, display: "flex", alignItems: "center", gap: 20 }}>
-            房价
-            <svg width={300} height={90}>
-              <polyline
-                points={`0,10 ${100 * house},${10 + 30 * house} ${200 * house},${20 + 40 * house} ${300 * house},${20 + 65 * house}`}
-                fill="none"
-                stroke={C.red}
-                strokeWidth={6}
-              />
-            </svg>
-          </div>
-        </>,
-        "UNITED KINGDOM",
-        "英国 · 衰退",
-        ip(t, [3.8, 4.4], [0, 1]),
-      )}
+        </Glass>
+        <Glass
+          col={C.red}
+          style={{ left: 990, top: 120, width: 820, height: 760, transformOrigin: "0% 50%", transform: `rotateY(${-12 - 80 * (1 - rightIn)}deg)`, padding: "40px 50px", opacity: rightIn }}
+        >
+          <div style={{ fontFamily: MONO, fontSize: 36, letterSpacing: 8, color: C.white }}>UNITED KINGDOM</div>
+          <div style={{ fontFamily: CN, fontSize: 30, color: C.red, letterSpacing: 4 }}>英国 · 衰退</div>
+          <div style={{ fontFamily: CN, fontSize: 28, color: C.dim, marginTop: 24 }}>失业率</div>
+          <div style={{ fontFamily: MONO, fontSize: 120, fontWeight: 700, color: C.red, textShadow: extrude(C.red, 10) }}>≈{ue.toFixed(1)}%↑</div>
+          <div style={{ fontFamily: CN, fontSize: 28, color: C.dim, marginTop: 20 }}>房价 HOUSE PRICES ▼</div>
+          <svg width={720} height={280} style={{ marginTop: 6 }}>
+            <defs>
+              <linearGradient id="s08-hp" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={C.red} stopOpacity={0.35} />
+                <stop offset="1" stopColor={C.red} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            {[0, 1, 2, 3].map((i) => (
+              <line key={i} x1={40} x2={680} y1={40 + i * 70} y2={40 + i * 70} stroke={C.white} strokeOpacity={0.06} />
+            ))}
+            <polygon points={`40,270 ${hp.map((p) => p.join(",")).join(" ")} ${hp[hp.length - 1][0]},270`} fill="url(#s08-hp)" />
+            <polyline points={hp.map((p) => p.join(",")).join(" ")} fill="none" stroke={C.red} strokeWidth={5} style={{ filter: `drop-shadow(0 0 8px ${C.red})` }} />
+            <circle cx={hp[hp.length - 1][0]} cy={hp[hp.length - 1][1]} r={9} fill="#fff" opacity={house} />
+          </svg>
+        </Glass>
+      </Tilt>
     </AbsoluteFill>
   );
 };
@@ -645,9 +774,12 @@ export const S09: React.FC = () => {
       {!bomb ? (
         <>
           <Center style={{ translate: "0px -60px" }}>
-            <CRT width={1300} height={560} label="ARCHIVE · DOWNING STREET 1992">
-              <NameCard t0={0.3} name="JOHN MAJOR" role="PRIME MINISTER · 首相" x={80} y={120} />
-              <NameCard t0={1.2} name="NORMAN LAMONT" role="CHANCELLOR · 财政大臣" x={560} y={290} />
+            <CRT width={1300} height={560} label="ARCHIVE · 10 DOWNING STREET · 1992">
+              <div style={{ position: "absolute", right: 70, top: 40, opacity: ip(t, [0, 0.8], [0, 1]), scale: String(ip(t, [0, 6], [1.04, 1])) }}>
+                <Door10 glow={0.8 + 0.2 * Math.sin(t * 2)} />
+              </div>
+              <NameCard t0={0.3} name="JOHN MAJOR" role="PRIME MINISTER · 首相" x={70} y={110} />
+              <NameCard t0={1.2} name="NORMAN LAMONT" role="CHANCELLOR · 财政大臣" x={190} y={290} />
             </CRT>
           </Center>
           <div
@@ -692,6 +824,18 @@ export const S10: React.FC = () => {
       <AbsoluteFill style={{ background: "linear-gradient(90deg, rgba(5,7,12,0.85), transparent 70%)" }} />
       <div style={{ position: "absolute", left: 110, top: 100, fontFamily: MONO, fontSize: 36, letterSpacing: 10, color: C.teal, opacity: ip(t, [0.2, 0.8], [0, 1]) }}>
         NEW YORK · QUANTUM FUND
+      </div>
+      <div style={{ position: "absolute", left: 960, top: 200, opacity: ip(t, [0, 0.8], [0, 1]), scale: String(ip(t, [0, 10], [0.9, 0.98])) }}>
+        <Globe
+          t={t}
+          r={330}
+          arc={ip(t, [0.6, 2.8], [0, 1], inOut)}
+          from={[51.5, -0.13, "LONDON"]}
+          to={[40.7, -74.0, "NEW YORK"]}
+        />
+      </div>
+      <div style={{ position: "absolute", left: 1000, top: 930, fontFamily: MONO, fontSize: 24, letterSpacing: 6, color: C.dim, opacity: ip(t, [3.4, 4.0], [0, 1]) }}>
+        LONDON ⟷ NEW YORK · 5,570 KM
       </div>
       <NameCard t0={3.0} name="GEORGE SOROS" role="QUANTUM FUND" x={110} y={360} />
       <NameCard t0={5.5} name="STANLEY DRUCKENMILLER" role="LEAD PORTFOLIO MANAGER" x={110} y={560} />
@@ -794,7 +938,7 @@ export const S14: React.FC = () => {
     <AbsoluteFill style={{ background: C.char }}>
       {phase === 0 ? (
         <Center>
-          <BigNum text={`$${fmtInt(ip(t, [0.2, 1.2], [1.5e9, 1e10], outExpo))}`} color={C.red} size={150} scale={slam(t, 1.2, 1.15)} />
+          <BigNum text={`$${fmtInt(ip(t, [0.2, 1.2], [1.5e9, 1e10], outExpo))}`} color={C.red} size={150} scale={t < 1.2 ? 1 : slam(t, 1.2, 1.15)} />
         </Center>
       ) : null}
       {phase === 1 ? (
@@ -840,19 +984,53 @@ export const S14: React.FC = () => {
           </CRT>
         </Center>
       ) : null}
-      {phase === 3 ? (
-        <AbsoluteFill>
-          <svg width={W} height={H}>
-            <line x1={1500} x2={1500} y1={150} y2={930} stroke={C.red} strokeWidth={6} style={{ filter: `drop-shadow(0 0 14px ${C.red})` }} />
-            <text x={1530} y={540} fill={C.red} fontFamily={MONO} fontSize={52}>
-              2.778
-            </text>
-            <line x1={150} y1={540} x2={1500} y2={540} stroke="#3A4250" strokeWidth={8} strokeDasharray="4 10" />
-            <line x1={150} y1={540} x2={150 + ip(t, [9.5, 12.5], [0, 1250])} y2={540} stroke="#1A1E26" strokeWidth={10} />
-            <circle cx={150 + ip(t, [9.5, 12.5], [0, 1250])} cy={540} r={12 + Math.sin(t * 50) * 5} fill="#FFB347" style={{ filter: "drop-shadow(0 0 25px #FF8A3D)" }} />
-          </svg>
-        </AbsoluteFill>
-      ) : null}
+      {phase === 3 ? (() => {
+        const hx = 150 + ip(t, [9.5, 12.2], [0, 1300], (u) => u * (0.6 + 0.4 * u));
+        const secs = Math.min(59.9, 55 + ip(t, [9.5, 12], [0, 5]));
+        return (
+          <AbsoluteFill>
+            <Floor3D t={t} col={C.red} top={800} opacity={0.22} />
+            <svg width={W} height={H} style={{ position: "absolute" }}>
+              <defs>
+                <linearGradient id="fuse-burn" gradientUnits="userSpaceOnUse" x1={150} x2={Math.max(151, hx)} y1={0} y2={0}>
+                  <stop offset="0" stopColor="#1A1E26" />
+                  <stop offset="0.85" stopColor="#5A2A12" />
+                  <stop offset="1" stopColor="#FF8A3D" />
+                </linearGradient>
+              </defs>
+              {/* the wall: a 3D slab */}
+              <polygon points="1500,150 1530,132 1530,912 1500,930" fill="#5A0A1C" />
+              <rect x={1488} y={150} width={14} height={780} fill={C.red} style={{ filter: `drop-shadow(0 0 18px ${C.red})` }} />
+              <line x1={150} y1={540} x2={1490} y2={540} stroke="#3A4250" strokeWidth={8} strokeDasharray="4 10" />
+              <line x1={150} y1={540} x2={hx} y2={540} stroke="url(#fuse-burn)" strokeWidth={10} />
+              <line x1={Math.max(150, hx - 260)} y1={540} x2={hx} y2={540} stroke="#FF8A3D" strokeWidth={4} opacity={0.6} style={{ filter: "drop-shadow(0 0 12px #FF8A3D)" }} />
+              {new Array(18).fill(0).map((_, i) => {
+                const age = ((t * 3 + rnd(`sp${i}`)) % 1);
+                const a = -Math.PI / 2 + (rnd(`sa${i}`) - 0.5) * 2.6;
+                const d = age * (60 + rnd(`sd${i}`) * 90);
+                return (
+                  <circle
+                    key={i}
+                    cx={hx + Math.cos(a) * d - age * 30}
+                    cy={540 + Math.sin(a) * d + age * age * 80}
+                    r={2.5 * (1 - age) + 0.5}
+                    fill={i % 3 ? "#FFD36B" : "#fff"}
+                    opacity={1 - age}
+                  />
+                );
+              })}
+              <circle cx={hx} cy={540} r={14 + Math.sin(t * 50) * 5} fill="#FFB347" style={{ filter: "drop-shadow(0 0 30px #FF8A3D)" }} />
+            </svg>
+            <div style={{ position: "absolute", left: 1560, top: 500, fontFamily: MONO, fontSize: 64, fontWeight: 700, color: C.red, textShadow: extrude(C.red, 8) }}>2.778</div>
+            <div style={{ position: "absolute", left: 0, right: 0, top: 200, textAlign: "center", fontFamily: MONO }}>
+              <div style={{ fontSize: 30, color: C.dim, letterSpacing: 12 }}>15.09.1992 · FRANKFURT → LONDON</div>
+              <div style={{ fontSize: 110, fontWeight: 700, color: C.white, letterSpacing: 6, textShadow: extrude(C.teal, 8) }}>
+                23:59:{secs.toFixed(1).padStart(4, "0")}
+              </div>
+            </div>
+          </AbsoluteFill>
+        );
+      })() : null}
     </AbsoluteFill>
   );
 };
@@ -862,9 +1040,15 @@ export const S14: React.FC = () => {
 /* ------------------------------------------------------------------ */
 
 export const S15: React.FC = () => {
+  const t = useT();
   return (
     <AbsoluteFill style={{ background: C.char }}>
-      <OrderStorm t0={1.0} rate={3} label="SELL GBP" color={C.red} />
+      <Floor3D t={t} col={C.red} top={760} opacity={0.25} />
+      <Center style={{ opacity: ip(t, [0, 0.4, 3.0, 5.0], [0, 1, 1, 0.12]), translate: "0px -40px" }}>
+        <div style={{ fontFamily: MONO, fontSize: 34, color: C.dim, letterSpacing: 14 }}>LONDON · FX OPEN</div>
+        <div style={{ fontFamily: MONO, fontSize: 220, fontWeight: 700, color: C.white, textShadow: extrude(C.red, 12) }}>08:00</div>
+      </Center>
+      <OrderStorm t0={0.6} rate={3} label="SELL GBP" color={C.red} />
       <Stamp text="WED 16 SEP 1992 · 08:00" />
     </AbsoluteFill>
   );
@@ -967,6 +1151,9 @@ export const S19: React.FC = () => {
   const twelve = t > 4.0;
   return (
     <AbsoluteFill style={{ background: C.char }}>
+      <Center style={{ opacity: ip(t, [0, 0.6], [0, 0.28]), scale: String(ip(t, [0, 8], [1.25, 1.12])), translate: "0px 60px" }}>
+        <Facade color={twelve ? C.red : C.teal} />
+      </Center>
       <Stamp text="WED 16 SEP 1992 · 11:00" />
       <div style={{ position: "absolute", left: 110, top: 200, fontFamily: CN, fontSize: 52, color: C.white }}>英格兰银行 · 加息</div>
       <Center>
@@ -1004,7 +1191,7 @@ export const S20: React.FC = () => {
     <AbsoluteFill style={{ background: C.char }}>
       {t < 1.0 ? (
         <Center>
-          <div style={{ fontFamily: CN, fontSize: 64, color: C.white, letterSpacing: 20 }}>没用。</div>
+          <div style={{ fontFamily: CN, fontSize: 150, fontWeight: 900, color: C.white, letterSpacing: 30, scale: String(slam(t, 0, 1.3)), textShadow: extrude(C.red, 10) }}>没用。</div>
         </Center>
       ) : (
         <>
@@ -1185,8 +1372,8 @@ export const S24: React.FC = () => {
     <AbsoluteFill style={{ background: "#05070C" }}>
       <Stamp text="WED 16 SEP 1992 · 19:30" />
       <AbsoluteFill style={{ flexDirection: "row", alignItems: "center", padding: "0 140px", gap: 100 }}>
-        <div style={{ opacity: ip(t, [0.2, 1], [0, 1]) }}>
-          <Lock closed={1} broken={broken} color={broken > 0 ? C.white : C.teal} />
+        <div style={{ opacity: ip(t, [0.2, 1], [0, 1]), scale: "1.1" }}>
+          <Lock closed={1} broken={broken} color={broken > 0 ? C.red : C.teal} />
         </div>
         <div>
           <div style={{ fontFamily: MONO, fontSize: 34, color: C.teal, letterSpacing: 8, opacity: ip(t, [2.6, 3.0], [0, 1]) }}>HM TREASURY · STATEMENT</div>
@@ -1232,8 +1419,16 @@ export const S25: React.FC = () => {
     [0.82, 2.48],
     [1, 2.41],
   ];
-  const prog = ip(t, [0.3, 4.5], [0, 1], inOut);
+  const prog = ip(t, [0.1, 4.5], [0, 1], (u) => 1 - (1 - u) ** 2);
   const visible = pts.filter((p) => p[0] <= prog);
+  {
+    const j = pts.findIndex((p) => p[0] > prog);
+    if (j > 0) {
+      const [x0, r0] = pts[j - 1];
+      const [x1, r1] = pts[j];
+      visible.push([prog, r0 + ((prog - x0) / (x1 - x0)) * (r1 - r0)]);
+    }
+  }
   const poly = visible.map(([x, r]) => `${L + x * (R - L)},${y(r)}`).join(" ");
   const loss = ip(t, [5.4, 7.0], [0, 3.3e9], outExpo);
   return (
@@ -1290,13 +1485,49 @@ export const S25: React.FC = () => {
 
 export const S26: React.FC = () => {
   const t = useT();
-  const gain = ip(t, [2.0, 3.4], [0, 1e9], outExpo);
+  const gain = ip(t, [0.3, 3.0], [0, 1e9], (u) => 1 - (1 - u) ** 2);
+  const dim = ip(t, [4.6, 5.2], [1, 0.18]);
+  const bricks = 10;
   return (
-    <AbsoluteFill style={{ background: "#05070C" }}>
-      <Center>
-        <div style={{ opacity: ip(t, [0.2, 0.8], [0, 1]) * ip(t, [4.6, 5.2], [1, 0.35]) }}>
-          <BigNum text={`+$${fmtInt(gain)}`} color={C.white} size={150} />
+    <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 60%, #15120A 0%, #05070C 70%)" }}>
+      <Floor3D t={t} col={GOLD} top={760} opacity={0.22 * dim} speed={40} />
+      <Tilt rx={16} ry={-22 + t * 1.2} z={-80}>
+        <div style={{ position: "absolute", left: 960, top: 820, transformStyle: "preserve-3d", opacity: dim }}>
+          {new Array(bricks).fill(0).map((_, i) => {
+            const th = (i + 0.5) / bricks;
+            const on = gain / 1e9 >= th;
+            const tOn = 0.3 + 2.7 * (1 - Math.sqrt(1 - th));
+            const drop = on ? Math.exp(-Math.max(0, t - tOn) * 12) : 1;
+            const col = i % 2;
+            const row = Math.floor(i / 2);
+            return (
+              <div
+                key={i}
+                style={{
+                  position: "absolute",
+                  left: (col ? 20 : -300),
+                  top: -row * 74 - 70 - drop * 260,
+                  opacity: on ? 1 - drop * 0.6 : 0,
+                  transformStyle: "preserve-3d",
+                }}
+              >
+                <Box3D
+                  w={280}
+                  h={70}
+                  d={140}
+                  col={GOLD}
+                  label={<span style={{ fontFamily: MONO, fontSize: 22, color: "#3A2A08", fontWeight: 700, letterSpacing: 3 }}>$100M</span>}
+                />
+              </div>
+            );
+          })}
         </div>
+      </Tilt>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 150, textAlign: "center", opacity: ip(t, [0, 0.4], [0, 1]) * ip(t, [4.6, 5.2], [1, 0.4]) }}>
+        <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: 150, color: "#F4ECD2", textShadow: extrude(GOLD, 12) }}>+${fmtInt(gain)}</div>
+        <div style={{ fontFamily: MONO, fontSize: 28, letterSpacing: 12, color: GOLD, opacity: 0.8 }}>QUANTUM FUND · PROFIT</div>
+      </div>
+      <Center style={{ translate: "0px 120px" }}>
         <div
           style={{
             fontFamily: SERIF,
@@ -1304,9 +1535,9 @@ export const S26: React.FC = () => {
             fontSize: 92,
             color: C.white,
             textAlign: "center",
-            marginTop: 40,
             letterSpacing: 3,
             opacity: ip(t, [5.0, 6.0], [0, 1]),
+            textShadow: "0 0 40px rgba(0,0,0,0.9)",
           }}
         >
           THE MAN WHO BROKE

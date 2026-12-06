@@ -235,8 +235,8 @@ export const Shockwaves: React.FC = () => {
             r={rad}
             fill="none"
             stroke={col}
-            strokeWidth={(r.strong ? 10 : 5) * (1 - p)}
-            opacity={(1 - p) * (r.strong ? 0.55 : 0.3)}
+            strokeWidth={(r.strong ? 4 : 2) * (1 - p)}
+            opacity={(1 - p) * (r.strong ? 0.35 : 0.18)}
           />
         );
       })}
@@ -254,10 +254,10 @@ export const LightSweep: React.FC = () => {
   if (!["verse", "groove", "drop", "break"].includes(sec.name)) return null;
   const every = sec.name === "drop" ? BAR : BAR * 2;
   const since = (t - GRID_START) % every;
-  const p = since / 0.7;
+  const p = since / 0.55;
   if (p > 1) return null;
-  const x = -800 + p * 3600;
-  const col = sec.name === "drop" ? "rgba(255,120,140,0.35)" : "rgba(140,240,255,0.25)";
+  const x = -600 + (1 - (1 - p) ** 2) * 3200;
+  const col = sec.name === "drop" ? "rgba(255,120,140,0.16)" : "rgba(140,240,255,0.12)";
   return (
     <AbsoluteFill style={{ pointerEvents: "none", mixBlendMode: "screen", overflow: "hidden" }}>
       <div
@@ -265,11 +265,10 @@ export const LightSweep: React.FC = () => {
           position: "absolute",
           left: x,
           top: -400,
-          width: 260,
+          width: 120,
           height: 1900,
           rotate: "22deg",
-          background: `linear-gradient(90deg, transparent, ${col}, rgba(255,255,255,0.35), ${col}, transparent)`,
-          filter: "blur(6px)",
+          background: `linear-gradient(90deg, transparent, ${col}, rgba(255,255,255,0.16), ${col}, transparent)`,
         }}
       />
     </AbsoluteFill>

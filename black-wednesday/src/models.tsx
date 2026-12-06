@@ -137,10 +137,11 @@ export const Lock: React.FC<{ closed: number; broken?: number; color?: string }>
   broken = 0,
   color = C.teal,
 }) => {
-  const lift = (1 - closed) * 70 + broken * 380;
-  const rot = broken * -35;
+  // open = shackle lifted; broken = shackle swings open on its left leg and the body cracks
+  const lift = (1 - closed) * 70 + broken * 70;
+  const rot = broken * -30;
   return (
-    <svg width={440} height={540} viewBox="-10 -10 440 540">
+    <svg width={440} height={640} viewBox="-10 -110 440 640" style={{ overflow: "visible" }}>
       <defs>
         <linearGradient id="lk-shackle" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#5E7186" />
@@ -160,7 +161,7 @@ export const Lock: React.FC<{ closed: number; broken?: number; color?: string }>
         </linearGradient>
       </defs>
       <g style={{ filter: `drop-shadow(0 0 16px ${color})` }}>
-        <g transform={`translate(0 ${-lift}) rotate(${rot} 300 220)`}>
+        <g transform={`translate(0 ${-lift}) rotate(${rot} 110 236)`}>
           <path d="M110 236 V150 a100 100 0 0 1 200 0 V236" fill="none" stroke="url(#lk-shackle)" strokeWidth={30} strokeLinecap="butt" />
           <path d="M110 236 V150 a100 100 0 0 1 200 0 V236" fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={3} transform="translate(-7 0)" />
         </g>
@@ -187,6 +188,36 @@ export const Lock: React.FC<{ closed: number; broken?: number; color?: string }>
         <text x={210} y={472} textAnchor="middle" fill={color} fontFamily={MONO} fontSize={14} letterSpacing={6} opacity={0.8}>
           ERM · 1990
         </text>
+        {broken > 0 ? (
+          <g opacity={Math.min(1, broken * 2)}>
+            <path
+              d="M232 222 L214 268 L238 300 L206 352 L226 392"
+              fill="none"
+              stroke={C.white}
+              strokeWidth={4}
+              strokeDasharray={420}
+              strokeDashoffset={420 * (1 - broken)}
+              style={{ filter: `drop-shadow(0 0 8px ${C.white})` }}
+            />
+            <path d="M214 268 L170 286 M238 300 L290 318 M206 352 L160 380" stroke={C.white} strokeWidth={2} opacity={0.7 * broken} />
+            {[0, 1, 2, 3, 4, 5].map((k) => {
+              const a = -2.2 + k * 0.55;
+              const d = 40 + broken * 160;
+              return (
+                <rect
+                  key={k}
+                  x={230 + Math.cos(a) * d}
+                  y={226 + Math.sin(a) * d}
+                  width={10}
+                  height={6}
+                  fill={C.white}
+                  opacity={1 - broken * 0.8}
+                  transform={`rotate(${k * 47 + broken * 300} ${230 + Math.cos(a) * d} ${226 + Math.sin(a) * d})`}
+                />
+              );
+            })}
+          </g>
+        ) : null}
       </g>
     </svg>
   );
@@ -650,5 +681,254 @@ export const YAxis: React.FC<{
         );
       })}
     </g>
+  );
+};
+
+
+/* ------------------------------------------------------------------ */
+/* Brandenburg Gate: six Doric columns, attic, simplified quadriga      */
+/* ------------------------------------------------------------------ */
+
+export const BrandenburgGate: React.FC<{ color?: string; glow?: number }> = ({ color = GOLD_LIGHT, glow = 1 }) => {
+  const cols = [190, 350, 520, 780, 950, 1110];
+  const shaftTop = 300;
+  const shaftBot = 520;
+  const dx = 16;
+  const dy = -10;
+  return (
+    <svg width={1300} height={600} viewBox="0 -40 1300 640">
+      <defs>
+        <linearGradient id="bg-stone" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1C2436" />
+          <stop offset="1" stopColor="#0A0F1A" />
+        </linearGradient>
+        <linearGradient id="bg-col" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#0C1220" />
+          <stop offset="0.4" stopColor="#2A3550" />
+          <stop offset="1" stopColor="#0A0F1A" />
+        </linearGradient>
+        <radialGradient id="bg-up" cx="0.5" cy="1" r="0.75">
+          <stop offset="0" stopColor={color} stopOpacity={0.28 * glow} />
+          <stop offset="1" stopColor={color} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <rect x={0} y={0} width={1300} height={600} fill="url(#bg-up)" />
+      {/* side guardhouses */}
+      {[60, 1150].map((x) => (
+        <g key={x}>
+          <polygon points={`${x},${shaftTop + 30} ${x + 90},${shaftTop + 30} ${x + 90 + dx},${shaftTop + 30 + dy} ${x + dx},${shaftTop + 30 + dy}`} fill="#2A3550" />
+          <rect x={x} y={shaftTop + 30} width={90} height={shaftBot - shaftTop - 30} fill="url(#bg-stone)" stroke={color} strokeOpacity={0.3} />
+        </g>
+      ))}
+      {/* platform */}
+      <polygon points={`120,${shaftBot} 1180,${shaftBot} ${1180 + dx},${shaftBot + dy} ${120 + dx},${shaftBot + dy}`} fill="#26304A" />
+      <rect x={120} y={shaftBot} width={1060} height={34} fill="url(#bg-stone)" stroke={color} strokeOpacity={0.35} />
+      {/* columns */}
+      {cols.map((x) => (
+        <g key={x}>
+          <rect x={x - 28} y={shaftTop} width={56} height={shaftBot - shaftTop} fill="url(#bg-col)" />
+          <rect x={x + 28} y={shaftTop} width={10} height={shaftBot - shaftTop} fill="#070B13" />
+          {[-14, 0, 14].map((f) => (
+            <line key={f} x1={x + f} x2={x + f} y1={shaftTop + 6} y2={shaftBot - 4} stroke={color} strokeOpacity={0.18} />
+          ))}
+          <rect x={x - 36} y={shaftTop - 14} width={72} height={14} fill="#26304A" stroke={color} strokeOpacity={0.35} />
+          <rect x={x - 34} y={shaftBot - 10} width={68} height={10} fill="#1A2236" />
+        </g>
+      ))}
+      {/* entablature with triglyphs */}
+      <polygon points={`140,${shaftTop - 64} 1160,${shaftTop - 64} ${1160 + dx},${shaftTop - 64 + dy} ${140 + dx},${shaftTop - 64 + dy}`} fill="#2C3854" />
+      <rect x={140} y={shaftTop - 64} width={1020} height={50} fill="url(#bg-stone)" stroke={color} strokeOpacity={0.5} />
+      {new Array(34).fill(0).map((_, i) => (
+        <rect key={i} x={156 + i * 29.6} y={shaftTop - 56} width={10} height={34} fill={color} opacity={0.16} />
+      ))}
+      {/* attic */}
+      <polygon points={`330,${shaftTop - 134} 970,${shaftTop - 134} ${970 + dx},${shaftTop - 134 + dy} ${330 + dx},${shaftTop - 134 + dy}`} fill="#2C3854" />
+      <rect x={330} y={shaftTop - 134} width={640} height={70} fill="url(#bg-stone)" stroke={color} strokeOpacity={0.5} />
+      <rect x={400} y={shaftTop - 120} width={500} height={40} fill="none" stroke={color} strokeOpacity={0.25} />
+      {/* quadriga: four horses, chariot, figure with staff */}
+      <g transform={`translate(650 ${shaftTop - 134})`} fill="#0A0F1A" stroke={color} strokeOpacity={0.7} strokeWidth={2}>
+        {[-75, -25, 25, 75].map((hx, i) => (
+          <g key={hx} transform={`translate(${hx} 0)`}>
+            <ellipse cx={0} cy={-38} rx={30} ry={14} />
+            <path d={`M${i < 2 ? -22 : 22} -46 Q${i < 2 ? -36 : 36} -70 ${i < 2 ? -30 : 30} -82 L${i < 2 ? -20 : 20} -78 Q${i < 2 ? -22 : 22} -62 ${i < 2 ? -12 : 12} -48 Z`} />
+            <line x1={-16} x2={-20} y1={-26} y2={0} />
+            <line x1={16} x2={20} y1={-26} y2={0} />
+          </g>
+        ))}
+        <path d="M-30 -30 L30 -30 L22 -6 L-22 -6 Z" />
+        <path d="M-10 -30 L10 -30 L6 -90 L-6 -90 Z" />
+        <circle cx={0} cy={-100} r={9} />
+        <line x1={14} y1={-96} x2={26} y2={-160} strokeWidth={3} />
+        <circle cx={27} cy={-168} r={9} fill="none" />
+      </g>
+    </svg>
+  );
+};
+
+const GOLD_LIGHT = "#E9D9A6";
+
+/* ------------------------------------------------------------------ */
+/* No. 10 door: glossy black door, fanlight, lamp, brick surround       */
+/* ------------------------------------------------------------------ */
+
+export const Door10: React.FC<{ glow?: number }> = ({ glow = 1 }) => (
+  <svg width={300} height={470} viewBox="0 0 300 470">
+    <defs>
+      <linearGradient id="d10-door" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#05070B" />
+        <stop offset="0.45" stopColor="#1B222E" />
+        <stop offset="1" stopColor="#05070B" />
+      </linearGradient>
+      <radialGradient id="d10-lamp" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stopColor="#FFE7A8" stopOpacity={0.9 * glow} />
+        <stop offset="1" stopColor="#FFE7A8" stopOpacity={0} />
+      </radialGradient>
+    </defs>
+    {/* brick surround */}
+    <rect x={0} y={0} width={300} height={470} fill="#0B0F17" />
+    {new Array(24).fill(0).map((_, r) =>
+      new Array(7).fill(0).map((__, c) => (
+        <rect key={`${r}-${c}`} x={(r % 2 ? -22 : 0) + c * 46} y={r * 20} width={44} height={18} fill="#161C28" opacity={0.7} />
+      )),
+    )}
+    {/* lamp */}
+    <circle cx={150} cy={34} r={40} fill="url(#d10-lamp)" />
+    <path d="M136 18 L164 18 L160 50 L140 50 Z" fill="#0A0D12" stroke="#C9B37A" strokeWidth={2} />
+    <rect x={144} y={26} width={12} height={18} fill="#FFE7A8" opacity={0.85 * glow} />
+    {/* frame + fanlight */}
+    <path d="M58 460 L58 150 A92 92 0 0 1 242 150 L242 460" fill="#D8D4C8" />
+    <path d="M72 150 A78 78 0 0 1 228 150 Z" fill="#141A24" />
+    {new Array(9).fill(0).map((_, i) => {
+      const a = Math.PI + (i / 8) * Math.PI;
+      return <line key={i} x1={150} y1={150} x2={150 + Math.cos(a) * 76} y2={150 + Math.sin(a) * 76} stroke="#D8D4C8" strokeWidth={2} />;
+    })}
+    {/* door */}
+    <rect x={76} y={158} width={148} height={302} fill="url(#d10-door)" />
+    {[0, 1, 2].map((r) =>
+      [0, 1].map((c) => <rect key={`${r}${c}`} x={88 + c * 66} y={172 + r * 96} width={56} height={80} fill="none" stroke="#2C3646" strokeWidth={3} />),
+    )}
+    <text x={150} y={226} textAnchor="middle" fill="#E8E4D8" fontFamily="Georgia, serif" fontSize={34} fontWeight={700}>
+      10
+    </text>
+    <circle cx={150} cy={300} r={13} fill="none" stroke="#C9B37A" strokeWidth={3} />
+    <rect x={128} y={340} width={44} height={8} fill="#C9B37A" />
+    {/* steps */}
+    <rect x={40} y={460} width={220} height={10} fill="#2A303C" />
+  </svg>
+);
+
+/* ------------------------------------------------------------------ */
+/* Wireframe globe with a great-circle link                            */
+/* ------------------------------------------------------------------ */
+
+type V3 = [number, number, number];
+const toV = (lat: number, lon: number): V3 => {
+  const p = (lat * Math.PI) / 180;
+  const l = (lon * Math.PI) / 180;
+  return [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
+};
+
+export const Globe: React.FC<{
+  t: number;
+  r?: number;
+  lon0?: number;
+  lat0?: number;
+  arc: number;
+  from: [number, number, string];
+  to: [number, number, string];
+  color?: string;
+}> = ({ t, r = 320, lon0 = -38, lat0 = 24, arc, from, to, color = C.teal }) => {
+  const L0 = ((lon0 + t * 2.5) * Math.PI) / 180;
+  const P0 = (lat0 * Math.PI) / 180;
+  const cx = r + 40;
+  const cy = r + 40;
+  const proj = (v: V3) => {
+    const x1 = v[0] * Math.cos(-L0) - v[1] * Math.sin(-L0);
+    const y1 = v[0] * Math.sin(-L0) + v[1] * Math.cos(-L0);
+    const z1 = v[2];
+    const depth = x1 * Math.cos(P0) + z1 * Math.sin(P0);
+    const up = -x1 * Math.sin(P0) + z1 * Math.cos(P0);
+    return { x: cx + r * y1, y: cy - r * up, front: depth > 0 };
+  };
+  const lines: { d: string; front: boolean }[] = [];
+  const addPath = (pts: V3[]) => {
+    let cur = "";
+    let curFront: boolean | null = null;
+    for (const v of pts) {
+      const p = proj(v);
+      if (curFront === null || p.front !== curFront) {
+        if (cur) lines.push({ d: cur, front: !!curFront });
+        cur = `M${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+        curFront = p.front;
+      } else cur += ` L${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+    }
+    if (cur) lines.push({ d: cur, front: !!curFront });
+  };
+  for (let lon = -180; lon < 180; lon += 20) {
+    const pts: V3[] = [];
+    for (let lat = -90; lat <= 90; lat += 6) pts.push(toV(lat, lon));
+    addPath(pts);
+  }
+  for (let lat = -60; lat <= 60; lat += 20) {
+    const pts: V3[] = [];
+    for (let lon = -180; lon <= 180; lon += 6) pts.push(toV(lat, lon));
+    addPath(pts);
+  }
+  // great-circle arc, lifted off the surface
+  const a = toV(from[0], from[1]);
+  const b = toV(to[0], to[1]);
+  const om = Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const slerp = (s: number): V3 => {
+    const k1 = Math.sin((1 - s) * om) / Math.sin(om);
+    const k2 = Math.sin(s * om) / Math.sin(om);
+    const lift = 1 + 0.22 * Math.sin(Math.PI * s);
+    return [(a[0] * k1 + b[0] * k2) * lift, (a[1] * k1 + b[1] * k2) * lift, (a[2] * k1 + b[2] * k2) * lift];
+  };
+  const arcPts: string[] = [];
+  const N = 60;
+  for (let i = 0; i <= Math.round(N * arc); i++) {
+    const p = proj(slerp(i / N));
+    arcPts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+  }
+  const pulseS = arc >= 1 ? (t * 0.45) % 1 : arc;
+  const pulse = proj(slerp(pulseS));
+  const mark = (m: [number, number, string]) => {
+    const p = proj(toV(m[0], m[1]));
+    return (
+      <g key={m[2]} opacity={p.front ? 1 : 0.25}>
+        <circle cx={p.x} cy={p.y} r={7} fill={C.white} style={{ filter: `drop-shadow(0 0 8px ${color})` }} />
+        <circle cx={p.x} cy={p.y} r={14 + 6 * Math.sin(t * 4)} fill="none" stroke={color} strokeOpacity={0.6} />
+        <text x={p.x + 18} y={p.y - 14} fill={C.white} fontFamily={MONO} fontSize={22} letterSpacing={4}>
+          {m[2]}
+        </text>
+      </g>
+    );
+  };
+  return (
+    <svg width={2 * r + 80} height={2 * r + 80} style={{ overflow: "visible" }}>
+      <defs>
+        <radialGradient id="gl-body" cx="0.38" cy="0.32" r="0.75">
+          <stop offset="0" stopColor="#16304A" />
+          <stop offset="0.7" stopColor="#081322" />
+          <stop offset="1" stopColor="#05090F" />
+        </radialGradient>
+        <radialGradient id="gl-rim" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0.86" stopColor={color} stopOpacity={0} />
+          <stop offset="1" stopColor={color} stopOpacity={0.35} />
+        </radialGradient>
+      </defs>
+      <circle cx={cx} cy={cy} r={r + 26} fill="none" stroke={color} strokeOpacity={0.1} strokeWidth={30} />
+      <circle cx={cx} cy={cy} r={r} fill="url(#gl-body)" />
+      {lines.map((l, i) => (
+        <path key={i} d={l.d} fill="none" stroke={color} strokeOpacity={l.front ? 0.38 : 0.07} strokeWidth={l.front ? 1.6 : 1} />
+      ))}
+      <circle cx={cx} cy={cy} r={r} fill="url(#gl-rim)" stroke={color} strokeOpacity={0.6} strokeWidth={2} />
+      {arcPts.length > 1 ? (
+        <polyline points={arcPts.join(" ")} fill="none" stroke={C.red} strokeWidth={4} style={{ filter: `drop-shadow(0 0 10px ${C.red})` }} />
+      ) : null}
+      {arc > 0 ? <circle cx={pulse.x} cy={pulse.y} r={8} fill="#fff" style={{ filter: `drop-shadow(0 0 12px ${C.red})` }} /> : null}
+      {mark(from)}
+      {mark(to)}
+    </svg>
   );
 };

@@ -7,6 +7,7 @@ import { AbsoluteFill } from "remotion";
 import { BEAT, INSERT_BARS, insertStart, rateAt, usdDemAt } from "./data";
 import { useGlobal } from "./deco";
 import { C, CN, MONO, fmtInt, ip, rnd } from "./ui";
+import { Box3D, extrude, shade } from "./three";
 
 const LEN = 2 * BEAT;
 const ease = (x: number) => 1 - Math.exp(-Math.max(0, x) * 9);
@@ -114,17 +115,6 @@ const DEFS: Record<number, (t0: number) => Insert> = {
 /* 3D stage                                                            */
 /* ------------------------------------------------------------------ */
 
-const shade = (col: string) => (col === C.red ? "#3B0A16" : "#0B3236");
-
-/** Stacked shadows that read as an extruded slab of type. */
-const extrude = (col: string, depth = 12) => {
-  const s = shade(col);
-  const layers: string[] = [];
-  for (let i = 1; i <= depth; i++) layers.push(`${i * 0.7}px ${i}px 0 ${s}`);
-  layers.push(`${depth}px ${depth + 6}px 24px rgba(0,0,0,0.6)`);
-  return layers.join(", ");
-};
-
 const Floor: React.FC<{ col: string; lt: number }> = ({ col, lt }) => (
   <>
     <div
@@ -196,20 +186,6 @@ const Title: React.FC<{ title: string; date: string; col: string; lt: number; le
   </div>
 );
 
-/** A true CSS box: front, side and top faces. Anchored at its bottom edge. */
-const Box3D: React.FC<{ w: number; h: number; d: number; col: string; glow?: boolean; hatch?: boolean }> = ({ w, h, d, col, glow, hatch }) => {
-  const face: React.CSSProperties = { position: "absolute", backfaceVisibility: "hidden" };
-  const fill = hatch ? `repeating-linear-gradient(45deg, ${col}cc 0 10px, transparent 10px 20px)` : undefined;
-  return (
-    <div style={{ position: "relative", width: w, height: h, transformStyle: "preserve-3d" }}>
-      <div style={{ ...face, left: 0, top: 0, width: w, height: h, transform: `translateZ(${d / 2}px)`, background: fill ?? col, boxShadow: glow ? `0 0 40px ${col}` : "none", border: hatch ? `2px dashed ${col}` : "none" }} />
-      <div style={{ ...face, left: (w - d) / 2, top: 0, width: d, height: h, transform: `rotateY(90deg) translateZ(${w / 2}px)`, background: fill ?? shade(col), filter: hatch ? "brightness(0.6)" : undefined }} />
-      <div style={{ ...face, left: (w - d) / 2, top: 0, width: d, height: h, transform: `rotateY(-90deg) translateZ(${w / 2}px)`, background: fill ?? shade(col) }} />
-      <div style={{ ...face, left: 0, top: (h - d) / 2, width: w, height: d, transform: `rotateX(90deg) translateZ(${h / 2}px)`, background: hatch ? "transparent" : col, filter: "brightness(1.45)" }} />
-    </div>
-  );
-};
-
 /* ------------------------------------------------------------------ */
 /* Card kinds                                                          */
 /* ------------------------------------------------------------------ */
@@ -250,7 +226,7 @@ const QuoteBoard: React.FC<{ d: Quote; t0: number; lt: number }> = ({ d, t0, lt 
           <span />
         </div>
         {rows.map(([pair, v, drift], i) => {
-          const e = ease((lt - i * (BEAT / 4)) * 1.4);
+          const e = ease((lt - i * (BEAT / 7)) * 1.6);
           const jitter = drift === 0 ? 0 : (rnd(`${pair}${step}${t0}`) - 0.5) * Math.abs(drift) * 2 + drift * step;
           const bid = v + jitter;
           const hot = i === 0 && b2 >= 0;
@@ -329,7 +305,7 @@ const BigNumber: React.FC<{ d: Big; lt: number }> = ({ d, lt }) => {
 
 const StepChart: React.FC<{ d: Steps; lt: number }> = ({ d, lt }) => {
   const col = d.color ?? C.teal;
-  const at = (i: number) => Math.min(i * (BEAT / 2), LEN - 0.2);
+  const at = (i: number) => i * (BEAT / 4.5);
   let cur = 0;
   d.steps.forEach((_, i) => {
     if (lt >= at(i)) cur = i;
@@ -415,7 +391,7 @@ const TicketCard: React.FC<{ d: Ticket; lt: number }> = ({ d, lt }) => {
         <span style={{ fontSize: 22, color: C.dim, letterSpacing: 5 }}>{d.date}</span>
       </div>
       {d.lines.map(([k, v], i) => {
-        const e = ease((lt - i * (BEAT / 4)) * 1.4);
+        const e = ease((lt - i * (BEAT / 7)) * 1.6);
         return (
           <div
             key={k}
@@ -477,7 +453,7 @@ const MacroGrid: React.FC<{ d: Macro; lt: number }> = ({ d, lt }) => {
         }}
       >
         {d.tiles.map(([label, value, arrow], i) => {
-          const e = ease((lt - i * (BEAT / 2)) * 1.5);
+          const e = ease((lt - i * (BEAT / 5)) * 1.8);
           const ac = arrow ? C.red : C.dim;
           return (
             <div
@@ -550,7 +526,7 @@ const VersusCard: React.FC<{ d: Versus; lt: number }> = ({ d, lt }) => {
 };
 
 const WireCard: React.FC<{ d: Wire; lt: number }> = ({ d, lt }) => {
-  const n = Math.floor(ip(lt, [0.04, BEAT * 0.9], [0, d.text.length]));
+  const n = Math.floor(ip(lt, [0.03, BEAT * 0.7], [0, d.text.length]));
   const b2 = lt - BEAT;
   return (
     <div style={{ position: "absolute", left: 200, right: 200, top: 250, transformStyle: "preserve-3d", transform: "rotateX(16deg)" }}>

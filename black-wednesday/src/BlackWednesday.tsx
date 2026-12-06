@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Audio } from "@remotion/media";
 import { loadFont } from "@remotion/fonts";
-import { BAR, DROP, DROP_END, FIFTEEN, GRID_START, JUGULAR, SHATTER, SHOTS, bar, pw, rateAt, snapBeat } from "./data";
+import { BAR, DROP, DROP_END, FIFTEEN, JUGULAR, SHATTER, SHOTS, bar, pw, pwSmooth, rateAt, snapBeat } from "./data";
 import { INSERT_CUTS, Inserts } from "./inserts";
 import "./cjk-fonts";
 import { SHOT_COMPONENTS } from "./shots";
@@ -69,8 +69,6 @@ const Shake: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const p = pulseAt(frame, t);
   const drop = t >= DROP && t < DROP_END;
   const split = drop ? 2 + p * 10 + a * 0.15 : t >= bar(32) && t < bar(48) ? p * 4 : 0;
-  const c = clock(t);
-  const breathe = t >= GRID_START && t < DROP_END ? (c.sinceBar / BAR) * 0.015 : 0;
   return (
     <AbsoluteFill>
       <svg width={0} height={0} style={{ position: "absolute" }}>
@@ -85,7 +83,7 @@ const Shake: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       <AbsoluteFill
         style={{
           translate: `${Math.sin(t * 97) * a}px ${Math.cos(t * 71) * a}px`,
-          scale: String(1 + a / 500 + p * 0.028 + breathe),
+          scale: String(1 + a / 500 + p * 0.022),
           filter: `${split > 0.5 ? "url(#rgbsplit) " : ""}brightness(${1 + p * 0.28}) contrast(${1 + p * 0.12})`,
         }}
       >
@@ -102,18 +100,18 @@ const Flash: React.FC = () => {
   return <AbsoluteFill style={{ background: "#F4F7FA", opacity: o * 0.85, pointerEvents: "none" }} />;
 };
 
-/** Hard-cut accent: RGB slices + flash for a few frames at every shot change. */
+/** Cut accent: a few thin displaced RGB slices and a soft flash, gone in ~5 frames. */
 const CUTS = [...SHOTS.map((s) => s.from).filter((f) => f >= 6), ...INSERT_CUTS].sort((a, b) => a - b);
 const CutGlitch: React.FC = () => {
   const t = useGlobalT();
-  const cut = CUTS.find((c) => t >= c && t < c + 0.16);
+  const cut = CUTS.find((c) => t >= c && t < c + 0.17);
   if (cut === undefined) return null;
   const dt = t - cut;
-  const k = 1 - dt / 0.16;
+  const k = 1 - dt / 0.17;
   const frame = Math.floor(dt * 30);
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
-      {new Array(12).fill(0).map((_, i) => {
+      {new Array(5).fill(0).map((_, i) => {
         const r = Math.sin((cut * 13.7 + i * 7.3 + frame * 3.1) * 12.9898) * 43758.5453;
         const f = r - Math.floor(r);
         return (
@@ -123,17 +121,18 @@ const CutGlitch: React.FC = () => {
               position: "absolute",
               left: 0,
               right: 0,
-              top: `${f * 100}%`,
-              height: 4 + f * 60,
-              translate: `${(f - 0.5) * 220 * k}px 0px`,
-              background: i % 3 === 0 ? C.red : i % 3 === 1 ? C.teal : "#fff",
-              opacity: 0.4 * k,
+              top: `${8 + f * 84}%`,
+              height: 2 + f * 5,
+              translate: `${(f - 0.5) * 260 * k}px 0px`,
+              background: i % 2 ? C.red : C.teal,
+              opacity: 0.55 * k,
+              boxShadow: `0 0 12px ${i % 2 ? C.red : C.teal}`,
               mixBlendMode: "screen",
             }}
           />
         );
       })}
-      <AbsoluteFill style={{ background: "#fff", opacity: 0.3 * k * k }} />
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse at center, rgba(255,255,255,0.22), transparent 70%)", opacity: k * k }} />
     </AbsoluteFill>
   );
 };
@@ -141,7 +140,7 @@ const CutGlitch: React.FC = () => {
 /** Each shot: warped clock, a punch-in from the cut and a slow pseudo-3D camera drift. */
 const ShotWrap: React.FC<{ children: React.ReactNode; warp: [number, number][]; index: number }> = ({ children, warp, index }) => {
   const t = useGlobalTLocal();
-  const fn = React.useCallback((x: number) => pw(x, warp), [warp]);
+  const fn = React.useCallback((x: number) => pwSmooth(x, warp), [warp]);
   const punch = 1 + 0.07 * Math.exp(-t * 9);
   const blur = 10 * Math.exp(-t * 16);
   const dir = index % 2 === 0 ? 1 : -1;

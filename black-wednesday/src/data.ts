@@ -82,6 +82,34 @@ export const pw = (x: number, pts: [number, number][], inv = false) => {
   return b[n] + (x - a[n]) * ((b[n] - b[n - 1]) / (a[n] - a[n - 1]));
 };
 
+/**
+ * Monotone cubic (Fritsch–Carlson) through anchor pairs: same anchors as `pw`, but the speed
+ * changes smoothly, so warped animations never lurch at an anchor.
+ */
+export const pwSmooth = (x: number, pts: [number, number][]) => {
+  const n = pts.length;
+  if (n < 3) return pw(x, pts);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  const m: number[] = new Array(n).fill(0);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]);
+  if (x <= xs[0]) return ys[0] + (x - xs[0]) * m[0];
+  if (x >= xs[n - 1]) return ys[n - 1] + (x - xs[n - 1]) * m[n - 1];
+  let i = 0;
+  while (x > xs[i + 1]) i++;
+  const h = xs[i + 1] - xs[i];
+  const u = (x - xs[i]) / h;
+  const h00 = 2 * u ** 3 - 3 * u ** 2 + 1;
+  const h10 = u ** 3 - 2 * u ** 2 + u;
+  const h01 = -2 * u ** 3 + 3 * u ** 2;
+  const h11 = u ** 3 - u ** 2;
+  return h00 * ys[i] + h10 * h * m[i] + h01 * ys[i + 1] + h11 * h * m[i + 1];
+};
+
 /** Global £/DM rate keyframes for the HUD (seconds → rate). */
 export const RATE_KEYS: [number, number][] = [
   [bar(5), 2.95],

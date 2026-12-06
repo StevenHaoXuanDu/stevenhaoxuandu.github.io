@@ -367,3 +367,29 @@ a:hover { color: var(--link-hover); }
   *, *::before, *::after { transition: none !important; animation: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* ===== 小游戏入口 ===== */
+.game-section {
+  margin-top: 14px;
+  background: var(--post);
+  border: 1px solid var(--border);
+}
+.game-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+.game-card:hover { background: var(--post-hi); }
+.game-icon { font-size: 28px; line-height: 1; flex: none; }
+.game-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.game-title { font-weight: 700; color: var(--subject); }
+.game-desc { font-size: 12px; color: var(--muted); }
+.game-go { flex: none; font-weight: 700; color: var(--link); white-space: nowrap; }
+.game-card:hover .game-go { color: var(--link-hover); }
+@media (max-width: 480px) {
+  .game-card { flex-wrap: wrap; }
+  .game-go { width: 100%; text-align: right; }
+}

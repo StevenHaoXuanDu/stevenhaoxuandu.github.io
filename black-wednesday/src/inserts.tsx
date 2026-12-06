@@ -19,12 +19,18 @@ type Ticket = { kind: "ticket"; header: string; date: string; lines: [string, st
 type Macro = { kind: "macro"; title: string; date: string; tiles: [string, string, string][] };
 type Versus = { kind: "versus"; left: [string, string, string]; right: [string, string, string] };
 type Wire = { kind: "wire"; date: string; text: string; sub: string };
-type Insert = Quote | Big | Steps | Ticket | Macro | Versus | Wire;
+type Headline = { kind: "headline"; date: string; head: string; sub: string; tone?: "red" | "teal" };
+type Candles = { kind: "candles"; title: string; date: string; from: number; to: number };
+type Insert = Quote | Big | Steps | Ticket | Macro | Versus | Wire | Headline | Candles;
 
 const fx = (v: number) => v.toFixed(4);
 
 const DEFS: Record<number, (t0: number) => Insert> = {
   7: () => ({ kind: "quotes", title: "伦敦 · 外汇报价", date: "08 OCT 1990" }),
+  10: () => ({ kind: "headline", date: "TUESDAY 9 OCTOBER 1990", head: "STERLING JOINS THE ERM", sub: "英镑加入欧洲汇率机制 · 中心汇率 2.95", tone: "teal" }),
+  20: () => ({ kind: "headline", date: "SEPTEMBER 1992", head: "RECESSION DEEPENS — POUND UNDER PRESSURE", sub: "衰退加深 · 英镑承压", tone: "red" }),
+  32: (t0) => ({ kind: "candles", title: "英镑兑马克 · 日线", date: "GBP/DEM · 1992", from: 2.93, to: rateAt(t0) }),
+  52: () => ({ kind: "headline", date: "WEDNESDAY 16 SEPTEMBER 1992", head: "BANK OF ENGLAND BUYS STERLING", sub: "英格兰银行入场托市", tone: "red" }),
   13: () => ({
     kind: "ticket",
     header: "英格兰银行 · 干预规则",
@@ -558,6 +564,148 @@ const WireCard: React.FC<{ d: Wire; lt: number }> = ({ d, lt }) => {
 
 /* ------------------------------------------------------------------ */
 
+const HeadlineCard: React.FC<{ d: Headline; lt: number }> = ({ d, lt }) => {
+  const e = ease(lt * 1.3);
+  const b2 = lt - BEAT;
+  const accent = d.tone === "teal" ? C.teal : C.red;
+  const paper = "#E9E3D3";
+  const ink = "#16181C";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 360,
+        top: 150,
+        width: 1200,
+        height: 760,
+        background: paper,
+        color: ink,
+        padding: "34px 54px",
+        transformStyle: "preserve-3d",
+        transform: `translateZ(${-700 * (1 - e)}px) rotateZ(${-4 + 46 * (1 - e)}deg) rotateX(14deg)`,
+        boxShadow: "20px 26px 0 rgba(0,0,0,0.45), 0 60px 120px rgba(0,0,0,0.7)",
+        fontFamily: '"Cinzel", Georgia, serif',
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", fontFamily: MONO, fontSize: 18, letterSpacing: 4, borderBottom: `2px solid ${ink}`, paddingBottom: 8 }}>
+        <span>{d.date}</span>
+        <span>FINANCIAL EDITION</span>
+      </div>
+      <div style={{ textAlign: "center", fontSize: 64, fontWeight: 900, letterSpacing: 10, margin: "10px 0 6px" }}>THE MARKETS</div>
+      <div style={{ borderTop: `6px double ${ink}`, marginBottom: 20 }} />
+      <div style={{ fontSize: 62, fontWeight: 900, lineHeight: 1.08, letterSpacing: 1 }}>{d.head}</div>
+      <div
+        style={{
+          fontFamily: CN,
+          fontSize: 40,
+          fontWeight: 900,
+          color: accent === C.teal ? "#0B6E70" : "#A1102E",
+          marginTop: 16,
+          display: "inline-block",
+          borderBottom: `5px solid ${accent}`,
+          paddingBottom: 4,
+          clipPath: `inset(0 ${b2 >= 0 ? 0 : 100}% 0 0)`,
+        }}
+      >
+        {d.sub}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: 30, marginTop: 30 }}>
+        <div style={{ height: 230, background: "#1E232B", position: "relative", overflow: "hidden" }}>
+          <svg width="100%" height="100%" viewBox="0 0 300 230" preserveAspectRatio="none">
+            <polyline points="0,60 60,70 120,90 160,85 200,130 240,170 300,200" fill="none" stroke={accent} strokeWidth={5} />
+            <line x1={0} x2={300} y1={150} y2={150} stroke="#E5173F" strokeDasharray="6 6" strokeWidth={2} />
+          </svg>
+        </div>
+        {[0, 1].map((c) => (
+          <div key={c}>
+            {new Array(11).fill(0).map((_, i) => (
+              <div key={i} style={{ height: 9, margin: "0 0 12px", width: `${70 + rnd(`np${c}${i}`) * 30}%`, background: "#8E8A80", opacity: 0.55 }} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const CandleCard: React.FC<{ d: Candles; lt: number }> = ({ d, lt }) => {
+  const N = 26;
+  const W0 = 1240;
+  const H0 = 520;
+  const lo = 2.74;
+  const hi = 2.96;
+  const y = (v: number) => H0 - ((v - lo) / (hi - lo)) * H0;
+  const b2 = lt - BEAT;
+  const shown = Math.min(N, Math.floor(lt / (BEAT * 0.75 / N)) + 1);
+  const candles = new Array(N).fill(0).map((_, i) => {
+    const u = i / (N - 1);
+    const mid = d.from + (d.to - d.from) * (u * (0.7 + 0.3 * u)) + Math.sin(i * 1.7) * 0.008;
+    const open = mid + (rnd(`co${i}`) - 0.5) * 0.02;
+    const close = mid + (rnd(`cc${i}`) - 0.62) * 0.02;
+    const high = Math.max(open, close) + rnd(`ch${i}`) * 0.012;
+    const low = Math.min(open, close) - rnd(`cl${i}`) * 0.012;
+    return { open, close, high, low };
+  });
+  const last = candles[Math.min(shown, N) - 1];
+  return (
+    <>
+      <div style={{ position: "absolute", left: 230, top: 120, transform: "translateZ(90px)" }}>
+        <div style={{ fontFamily: MONO, fontSize: 22, letterSpacing: 6, color: C.teal }}>{d.date}</div>
+        <div style={{ fontFamily: CN, fontSize: 46, fontWeight: 900, color: C.white, letterSpacing: 8 }}>{d.title}</div>
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          left: 300,
+          top: 270,
+          width: W0 + 80,
+          height: H0 + 80,
+          padding: 40,
+          background: "rgba(12,18,28,0.85)",
+          border: `1px solid ${C.teal}44`,
+          boxShadow: `16px 18px 0 ${shade(C.teal)}`,
+          transformStyle: "preserve-3d",
+        }}
+      >
+        <svg width={W0} height={H0} style={{ overflow: "visible" }}>
+          {[2.75, 2.8, 2.85, 2.9, 2.95].map((v) => (
+            <g key={v}>
+              <line x1={0} x2={W0} y1={y(v)} y2={y(v)} stroke={C.white} strokeOpacity={0.06} />
+              <text x={W0 + 12} y={y(v) + 6} fill={C.dim} fontFamily={MONO} fontSize={18}>
+                {v.toFixed(2)}
+              </text>
+            </g>
+          ))}
+          <line x1={0} x2={W0} y1={y(2.778)} y2={y(2.778)} stroke={C.red} strokeWidth={b2 >= 0 ? 5 : 3} strokeDasharray="12 8" style={{ filter: `drop-shadow(0 0 ${b2 >= 0 ? 14 : 4}px ${C.red})` }} />
+          <text x={8} y={y(2.778) + 34} fill={C.red} fontFamily={MONO} fontSize={24}>
+            FLOOR 2.778
+          </text>
+          {candles.slice(0, shown).map((c, i) => {
+            const x = 20 + i * ((W0 - 60) / N);
+            const up = c.close >= c.open;
+            const col = up ? C.teal : C.red;
+            return (
+              <g key={i}>
+                <line x1={x + 12} x2={x + 12} y1={y(c.high)} y2={y(c.low)} stroke={col} strokeWidth={2} />
+                <rect x={x} y={y(Math.max(c.open, c.close))} width={24} height={Math.max(3, Math.abs(y(c.open) - y(c.close)))} fill={col} />
+              </g>
+            );
+          })}
+          {b2 >= 0 && last ? (
+            <g>
+              <line x1={0} x2={W0} y1={y(last.close)} y2={y(last.close)} stroke={C.white} strokeOpacity={0.4} strokeDasharray="4 6" />
+              <rect x={W0 - 150} y={y(last.close) - 22} width={150} height={44} fill={C.red} />
+              <text x={W0 - 140} y={y(last.close) + 9} fill="#fff" fontFamily={MONO} fontSize={26} fontWeight={700}>
+                {last.close.toFixed(4)}
+              </text>
+            </g>
+          ) : null}
+        </svg>
+      </div>
+    </>
+  );
+};
+
 export const INSERT_CUTS = INSERT_BARS.flatMap((n) => [insertStart(n), insertStart(n) + LEN]);
 
 export const Inserts: React.FC = () => {
@@ -568,7 +716,7 @@ export const Inserts: React.FC = () => {
   const t0 = insertStart(n);
   const lt = t - t0;
   const d = DEFS[n](t0);
-  const red = (d.kind === "quotes" && d.alert) || d.kind === "wire" || ("color" in d && d.color === C.red);
+  const red = (d.kind === "quotes" && d.alert) || d.kind === "wire" || ("color" in d && d.color === C.red) || (d.kind === "headline" && d.tone === "red");
   const col = red ? C.red : C.teal;
   const dir = idx % 2 === 0 ? -1 : 1;
   let body: React.ReactNode = null;
@@ -579,6 +727,8 @@ export const Inserts: React.FC = () => {
   else if (d.kind === "macro") body = <MacroGrid d={d} lt={lt} />;
   else if (d.kind === "versus") body = <VersusCard d={d} lt={lt} />;
   else if (d.kind === "wire") body = <WireCard d={d} lt={lt} />;
+  else if (d.kind === "headline") body = <HeadlineCard d={d} lt={lt} />;
+  else if (d.kind === "candles") body = <CandleCard d={d} lt={lt} />;
   return (
     <Stage col={col} lt={lt} dir={dir}>
       {body}

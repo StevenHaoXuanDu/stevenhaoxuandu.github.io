@@ -450,7 +450,44 @@ export const S02: React.FC = () => {
           />
         </Aberr>
         <div style={{ fontFamily: CN, fontSize: 48, color: C.white, opacity: ip(t, [3.2, 3.8], [0, 1]) }}>不到二十四小时</div>
+        <div style={{ width: 1000, height: 6, background: "rgba(221,230,238,0.12)", marginTop: 26, opacity: ip(t, [2.4, 2.8], [0, 1]) }}>
+          <div style={{ height: "100%", width: `${(remain / 86400) * 100}%`, background: t > 2.6 ? C.red : C.teal, boxShadow: `0 0 12px ${t > 2.6 ? C.red : C.teal}` }} />
+        </div>
       </Center>
+      <svg width={W} height={H} style={{ position: "absolute" }}>
+        {(() => {
+          const stops: [number, string, string][] = [
+            [0.4, "1930", "BUDAPEST"],
+            [0.9, "1947", "LONDON"],
+            [1.4, "1956", "NEW YORK"],
+            [1.9, "1992", "QUANTUM FUND"],
+          ];
+          const x0 = 360;
+          const x1 = 1560;
+          const yy = 860;
+          const draw = ip(t, [0.3, 2.1], [0, 1], outExpo);
+          return (
+            <g opacity={ip(t, [3.0, 3.6], [1, 0.35])}>
+              <line x1={x0} x2={x0 + (x1 - x0) * draw} y1={yy} y2={yy} stroke={C.teal} strokeOpacity={0.6} strokeWidth={2} />
+              {stops.map(([t0, yr, city], i) => {
+                const x = x0 + (i / (stops.length - 1)) * (x1 - x0);
+                const o = ip(t, [t0, t0 + 0.25], [0, 1]);
+                return (
+                  <g key={yr} opacity={o}>
+                    <circle cx={x} cy={yy} r={9 + 8 * Math.exp(-Math.max(0, t - t0) * 6)} fill={i === 3 ? C.red : C.teal} style={{ filter: `drop-shadow(0 0 10px ${i === 3 ? C.red : C.teal})` }} />
+                    <text x={x} y={yy - 26} textAnchor="middle" fill={C.white} fontFamily={MONO} fontSize={40}>
+                      {yr}
+                    </text>
+                    <text x={x} y={yy + 46} textAnchor="middle" fill={C.dim} fontFamily={MONO} fontSize={24} letterSpacing={4}>
+                      {city}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })()}
+      </svg>
       {curveFlash ? (
         <AbsoluteFill style={{ background: "rgba(10,13,18,0.92)" }}>
           <svg width={W} height={H}>
@@ -570,9 +607,29 @@ export const S05: React.FC = () => {
           );
         })}
       </svg>
-      <Center style={{ translate: "0px -40px" }}>
+      <Floor3D t={t} top={830} opacity={0.3} />
+      <Center style={{ translate: "0px -70px" }}>
         <Lock closed={closed} />
       </Center>
+      <div
+        style={{
+          position: "absolute",
+          right: 80,
+          top: 250,
+          textAlign: "right",
+          transformOrigin: "100% 50%",
+          fontFamily: MONO,
+          fontWeight: 700,
+          fontSize: 58,
+          color: C.white,
+          letterSpacing: 6,
+          opacity: ip(t, [3.0, 3.4], [0, 1]),
+          scale: String(t < 3.0 ? 1 : slam(t, 3.0, 1.2)),
+          textShadow: extrude(C.teal, 8),
+        }}
+      >
+        £1 = DM 2.95
+      </div>
       <div style={{ position: "absolute", right: 120, top: 110, textAlign: "right", opacity: ip(t, [2.6, 3.2], [0, 1]) }}>
         <div style={{ fontFamily: MONO, fontSize: 56, color: C.white, letterSpacing: 6 }}>ERM</div>
         <div style={{ fontFamily: CN, fontSize: 36, color: C.teal }}>欧洲汇率机制 · 1990.10.08</div>
@@ -943,8 +1000,9 @@ export const S14: React.FC = () => {
       ) : null}
       {phase === 1 ? (
         <AbsoluteFill>
-          {new Array(26).fill(0).map((_, i) => {
-            const p = ((t - 2.5) * 0.55 + rnd(`fl${i}`)) % 1;
+          <Floor3D t={t} top={820} opacity={0.3} />
+          {new Array(18).fill(0).map((_, i) => {
+            const p = ((t - 2.5) * 0.45 + rnd(`fl${i}`)) % 1;
             const y = 140 + rnd(`fy${i}`) * 700;
             const isDM = p > 0.5;
             return (
@@ -955,23 +1013,70 @@ export const S14: React.FC = () => {
                   left: 100 + p * 1650,
                   top: y,
                   fontFamily: isDM ? MONO : SERIF,
-                  fontSize: isDM ? 46 : 64,
+                  fontSize: isDM ? 40 : 56,
                   color: isDM ? C.teal : C.white,
-                  opacity: Math.sin(p * Math.PI),
+                  opacity: Math.sin(p * Math.PI) * 0.25,
                 }}
               >
                 {isDM ? "DM" : "£"}
               </div>
             );
           })}
-          <Center>
-            <div style={{ fontFamily: MONO, fontSize: 60, color: C.white, letterSpacing: 10, background: "rgba(10,13,18,0.8)", padding: "10px 30px" }}>
-              BORROW £ → SELL → BUY DM
-            </div>
-          </Center>
+          <Tilt rx={10} ry={-8 + Math.sin(t * 0.4) * 3} z={-40}>
+            {(
+              [
+                ["①", "BORROW £", "借入英镑", C.white, 2.6],
+                ["②", "SELL £", "抛售英镑", C.red, 3.1],
+                ["③", "BUY DM", "买入马克", C.teal, 3.6],
+              ] as [string, string, string, string, number][]
+            ).map(([n, en, cn, col, t0], i) => {
+              const e = ip(t, [t0, t0 + 0.4], [0, 1], outExpo);
+              return (
+                <Glass
+                  key={en}
+                  col={col === C.white ? C.teal : col}
+                  style={{
+                    left: 170 + i * 560,
+                    top: 330,
+                    width: 460,
+                    height: 300,
+                    padding: "34px 40px",
+                    opacity: e,
+                    transform: `translateZ(${(1 - e) * -300}px)`,
+                  }}
+                >
+                  <div style={{ fontFamily: MONO, fontSize: 30, color: C.dim }}>{n}</div>
+                  <div style={{ fontFamily: MONO, fontSize: 66, fontWeight: 700, color: col, textShadow: extrude(col === C.red ? C.red : C.teal, 8), marginTop: 10 }}>{en}</div>
+                  <div style={{ fontFamily: CN, fontSize: 40, color: C.white, marginTop: 14, letterSpacing: 6 }}>{cn}</div>
+                </Glass>
+              );
+            })}
+            <svg width={W} height={H} style={{ position: "absolute", overflow: "visible" }}>
+              {[0, 1].map((i) => {
+                const x0 = 630 + i * 560;
+                const on = ip(t, [3.1 + i * 0.5, 3.4 + i * 0.5], [0, 1]);
+                return (
+                  <g key={i} opacity={on}>
+                    <line x1={x0 + 10} x2={x0 + 90} y1={480} y2={480} stroke={C.white} strokeWidth={4} strokeOpacity={0.7} />
+                    <polygon points={`${x0 + 90},468 ${x0 + 110},480 ${x0 + 90},492`} fill={C.white} />
+                    {[0, 1, 2].map((k) => {
+                      const u = ((t * 1.2 + k / 3) % 1);
+                      return <circle key={k} cx={x0 + 10 + u * 90} cy={480} r={5} fill={i ? C.teal : C.red} style={{ filter: `drop-shadow(0 0 8px ${i ? C.teal : C.red})` }} />;
+                    })}
+                  </g>
+                );
+              })}
+            </svg>
+          </Tilt>
+          <div style={{ position: "absolute", left: 0, right: 0, top: 720, textAlign: "center", fontFamily: MONO, fontSize: 40, color: C.red, letterSpacing: 10, opacity: ip(t, [4.2, 4.6], [0, 1]) }}>
+            SHORT £ · TARGET &lt; 2.778
+          </div>
         </AbsoluteFill>
       ) : null}
       {phase === 2 ? (
+        <AbsoluteFill>
+        <Floor3D t={t} col={C.red} top={850} opacity={0.25} />
+        <Tilt rx={6} ry={7 - (t - 5.5) * 1.2} z={-30}>
         <Center>
           <CRT width={1250} height={620} label="HANDELSBLATT · 15.09.1992">
             <div style={{ padding: "90px 90px" }}>
@@ -983,6 +1088,8 @@ export const S14: React.FC = () => {
             </div>
           </CRT>
         </Center>
+        </Tilt>
+        </AbsoluteFill>
       ) : null}
       {phase === 3 ? (() => {
         const hx = 150 + ip(t, [9.5, 12.2], [0, 1300], (u) => u * (0.6 + 0.4 * u));
@@ -1061,6 +1168,10 @@ export const S16: React.FC = () => {
   const variant = beat % 3;
   return (
     <AbsoluteFill style={{ background: C.char }}>
+      <Floor3D t={t} top={800} opacity={0.28} />
+      <Center style={{ opacity: 0.18, scale: String(1.15 + (rt % BEAT) * 0.02), translate: "0px 60px" }}>
+        <Facade color={C.teal} />
+      </Center>
       <Center>
         {variant === 0 ? <BigNum text="BUY £" color={C.teal} size={220} scale={slam(rt, beat * BEAT, 1.12)} /> : null}
         {variant === 1 ? (
@@ -1085,6 +1196,30 @@ export const S17: React.FC = () => {
   const flash = Math.sin(t * (6 + t * 6)) > 0;
   return (
     <AbsoluteFill style={{ background: black ? "#000" : C.char }}>
+      {!black ? (
+        <svg width={W} height={H} style={{ position: "absolute" }}>
+          <defs>
+            <linearGradient id="s17-a" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={C.red} stopOpacity={0.22} />
+              <stop offset="1" stopColor={C.red} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {(() => {
+            const n = Math.floor(ip(t, [0, 5.5], [2, 90]));
+            const pts = new Array(n).fill(0).map((_, i) => {
+              const u = i / 89;
+              const yv = 380 + u * 360 + Math.sin(i * 0.9) * 18 + (rnd(`s17${i}`) - 0.5) * 24;
+              return `${80 + u * 1760},${Math.min(752, yv)}`;
+            });
+            return (
+              <>
+                <polygon points={`80,1080 ${pts.join(" ")} ${80 + ((n - 1) / 89) * 1760},1080`} fill="url(#s17-a)" />
+                <polyline points={pts.join(" ")} fill="none" stroke={C.red} strokeWidth={3} strokeOpacity={0.7} />
+              </>
+            );
+          })()}
+        </svg>
+      ) : null}
       {!black ? (
         <Center style={{ translate: "0px -60px" }}>
           <div style={{ fontFamily: MONO, fontSize: 48, color: C.dim, letterSpacing: 10 }}>£ / DM</div>
@@ -1244,6 +1379,23 @@ export const S21: React.FC = () => {
               <div style={{ position: "absolute", left: 90, top: 370, fontFamily: CN, fontSize: 48, color: C.white, opacity: ip(t, [1.5, 2.0], [0, 1]) }}>
                 “明天，加到……”
               </div>
+              <svg width={300} height={300} style={{ position: "absolute", right: 70, top: 110, opacity: ip(t, [0, 0.5], [0, 1]) }} viewBox="-150 -150 300 300">
+                <circle r={130} fill="rgba(5,8,14,0.8)" stroke={C.red} strokeOpacity={0.6} strokeWidth={4} />
+                {new Array(12).fill(0).map((_, i) => {
+                  const a = (i / 12) * Math.PI * 2;
+                  return <line key={i} x1={Math.sin(a) * 108} y1={-Math.cos(a) * 108} x2={Math.sin(a) * 124} y2={-Math.cos(a) * 124} stroke={C.white} strokeWidth={i % 3 ? 2 : 5} />;
+                })}
+                <line x1={0} y1={0} x2={Math.sin((2.25 / 12) * Math.PI * 2) * 62} y2={-Math.cos((2.25 / 12) * Math.PI * 2) * 62} stroke={C.white} strokeWidth={8} strokeLinecap="round" />
+                <line x1={0} y1={0} x2={Math.sin((15 / 60) * Math.PI * 2) * 100} y2={-Math.cos((15 / 60) * Math.PI * 2) * 100} stroke={C.white} strokeWidth={5} strokeLinecap="round" />
+                {(() => {
+                  const a = (Math.floor(t * 2) / 60) * Math.PI * 2;
+                  return <line x1={0} y1={0} x2={Math.sin(a) * 112} y2={-Math.cos(a) * 112} stroke={C.red} strokeWidth={2} />;
+                })()}
+                <circle r={8} fill={C.red} />
+                <text y={70} textAnchor="middle" fill={C.dim} fontFamily={MONO} fontSize={20} letterSpacing={3}>
+                  14:15
+                </text>
+              </svg>
             </CRT>
           </Center>
         </>
@@ -1270,8 +1422,20 @@ export const S22: React.FC = () => {
   ];
   const chambers = t > 7.0;
   const [city, time] = cities[beat % 4];
+  const geo: Record<string, [number, number]> = {
+    LONDON: [51.5, -0.13],
+    "NEW YORK": [40.7, -74.0],
+    FRANKFURT: [50.1, 8.7],
+    TOKYO: [35.7, 139.7],
+  };
+  const [glat, glon] = geo[city];
   return (
     <AbsoluteFill style={{ background: C.char }}>
+      {!chambers ? (
+        <div style={{ position: "absolute", left: 960 - 470, top: 540 - 470, opacity: 0.55, scale: String(1 + 0.04 * Math.exp(-(rt - beat * BEAT) * 8)) }}>
+          <Globe t={rt} r={430} lon0={glon - 6 + (rt - beat * BEAT) * 10} lat0={glat * 0.7} spin={0} arc={0} from={[glat, glon, ""]} color={C.red} hot />
+        </div>
+      ) : null}
       {!chambers ? (
         <Center>
           <div style={{ fontFamily: MONO, fontSize: 40, color: C.teal, letterSpacing: 12 }}>{time} LOCAL</div>

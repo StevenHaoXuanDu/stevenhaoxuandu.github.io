@@ -835,10 +835,12 @@ export const Globe: React.FC<{
   lat0?: number;
   arc: number;
   from: [number, number, string];
-  to: [number, number, string];
+  to?: [number, number, string];
   color?: string;
-}> = ({ t, r = 320, lon0 = -38, lat0 = 24, arc, from, to, color = C.teal }) => {
-  const L0 = ((lon0 + t * 2.5) * Math.PI) / 180;
+  spin?: number;
+  hot?: boolean;
+}> = ({ t, r = 320, lon0 = -38, lat0 = 24, arc, from, to, color = C.teal, spin = 2.5, hot }) => {
+  const L0 = ((lon0 + t * spin) * Math.PI) / 180;
   const P0 = (lat0 * Math.PI) / 180;
   const cx = r + 40;
   const cy = r + 40;
@@ -876,7 +878,7 @@ export const Globe: React.FC<{
   }
   // great-circle arc, lifted off the surface
   const a = toV(from[0], from[1]);
-  const b = toV(to[0], to[1]);
+  const b = to ? toV(to[0], to[1]) : toV(from[0] + 0.01, from[1] + 0.01);
   const om = Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
   const slerp = (s: number): V3 => {
     const k1 = Math.sin((1 - s) * om) / Math.sin(om);
@@ -894,10 +896,11 @@ export const Globe: React.FC<{
   const pulse = proj(slerp(pulseS));
   const mark = (m: [number, number, string]) => {
     const p = proj(toV(m[0], m[1]));
+    const mc = hot ? C.red : color;
     return (
       <g key={m[2]} opacity={p.front ? 1 : 0.25}>
-        <circle cx={p.x} cy={p.y} r={7} fill={C.white} style={{ filter: `drop-shadow(0 0 8px ${color})` }} />
-        <circle cx={p.x} cy={p.y} r={14 + 6 * Math.sin(t * 4)} fill="none" stroke={color} strokeOpacity={0.6} />
+        <circle cx={p.x} cy={p.y} r={hot ? 11 : 7} fill={C.white} style={{ filter: `drop-shadow(0 0 ${hot ? 16 : 8}px ${mc})` }} />
+        <circle cx={p.x} cy={p.y} r={(hot ? 26 : 14) + 6 * Math.sin(t * 4)} fill="none" stroke={mc} strokeOpacity={0.7} strokeWidth={hot ? 3 : 1} />
         <text x={p.x + 18} y={p.y - 14} fill={C.white} fontFamily={MONO} fontSize={22} letterSpacing={4}>
           {m[2]}
         </text>
@@ -923,12 +926,12 @@ export const Globe: React.FC<{
         <path key={i} d={l.d} fill="none" stroke={color} strokeOpacity={l.front ? 0.38 : 0.07} strokeWidth={l.front ? 1.6 : 1} />
       ))}
       <circle cx={cx} cy={cy} r={r} fill="url(#gl-rim)" stroke={color} strokeOpacity={0.6} strokeWidth={2} />
-      {arcPts.length > 1 ? (
+      {to && arcPts.length > 1 ? (
         <polyline points={arcPts.join(" ")} fill="none" stroke={C.red} strokeWidth={4} style={{ filter: `drop-shadow(0 0 10px ${C.red})` }} />
       ) : null}
-      {arc > 0 ? <circle cx={pulse.x} cy={pulse.y} r={8} fill="#fff" style={{ filter: `drop-shadow(0 0 12px ${C.red})` }} /> : null}
+      {to && arc > 0 ? <circle cx={pulse.x} cy={pulse.y} r={8} fill="#fff" style={{ filter: `drop-shadow(0 0 12px ${C.red})` }} /> : null}
       {mark(from)}
-      {mark(to)}
+      {to ? mark(to) : null}
     </svg>
   );
 };

@@ -177,5 +177,5 @@ export const bubaDiscAt = (t: number) => {
 };
 
 /** Cutaways: each fills the two beats before bar n, then the picture snaps back on the downbeat. */
-export const INSERT_BARS = [7, 13, 18, 22, 26, 30, 34, 38, 42, 44, 46, 50, 64, 67];
+export const INSERT_BARS = [7, 10, 13, 18, 20, 22, 26, 30, 32, 34, 38, 42, 44, 46, 50, 52, 64, 67];
 export const insertStart = (n: number) => bar(n) - 2 * BEAT;

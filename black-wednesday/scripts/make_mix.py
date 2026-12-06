@@ -282,7 +282,7 @@ for b in [5, 6, 12, 16, 20, 28, 37, 52, 55, 61, 65, 68, 73, 77]:
     add(bar(b) - 0.25, whoosh(0.5), 0.05)
 
 # beat-locked data cutaways (src/data.ts INSERT_BARS): whoosh in, terminal click + blip on entry
-INSERT_BARS = [7, 13, 18, 22, 26, 30, 34, 38, 42, 44, 46, 50, 64, 67]
+INSERT_BARS = [7, 10, 13, 18, 20, 22, 26, 30, 32, 34, 38, 42, 44, 46, 50, 52, 64, 67]
 for n in INSERT_BARS:
     s0 = bar(n) - 2 * BEAT
     add(s0 - 0.2, whoosh(0.4), 0.06)
